@@ -767,7 +767,7 @@ void hysteriaConstruct(Proxy &node, const std::string &group, const std::string 
                        tribool tls13, const std::string &underlying_proxy,
                        const std::string &fingerprint, const std::string &ca, const std::string &ca_str,
                        uint32_t recv_window_conn, uint32_t recv_window,
-                       tribool disable_mtu_discovery, uint32_t hop_interval, tribool fast_open) {
+                       tribool disable_mtu_discovery, const std::string &hop_interval, tribool fast_open) {
     commonConstruct(node, ProxyType::Hysteria, group, remarks, add, port, udp, tfo, scv, tls13, underlying_proxy);
     node.Auth = auth;
     node.Host = (host.empty() && !isIPv4(add) && !isIPv6(add)) ? add.data() : trim(host);
@@ -905,7 +905,7 @@ void hysteria2Construct(Proxy &node, const std::string &group, const std::string
                         tribool scv, const std::string &underlying_proxy,
                         const std::string &mport, const std::string &fingerprint,
                         const std::string &ca, const std::string &ca_str,
-                        uint32_t cwnd, uint32_t hop_interval,
+                        uint32_t cwnd, const std::string &hop_interval,
                         uint64_t init_stream_recv_window, uint64_t max_stream_recv_window,
                         uint64_t init_conn_recv_window, uint64_t max_conn_recv_window) {
     commonConstruct(node, ProxyType::Hysteria2, group, remarks, add, port, udp, tfo, scv, tribool(), underlying_proxy);
@@ -1032,8 +1032,20 @@ void explodeVmess(std::string vmess, Proxy &node) {
 
     add = trim(add);
 
+    // v2rayN 的 alpn 是逗号分隔字符串，也有面板给数组
+    std::vector<std::string> alpnList;
+    if (jsondata.HasMember("alpn") && jsondata["alpn"].IsArray()) {
+        for (auto &item : jsondata["alpn"].GetArray())
+            if (item.IsString() && item.GetStringLength())
+                alpnList.emplace_back(item.GetString());
+    } else {
+        for (const std::string &a : split(GetMember(jsondata, "alpn"), ","))
+            if (!trim(a).empty())
+                alpnList.emplace_back(trim(a));
+    }
+
     vmessConstruct(node, V2RAY_DEFAULT_GROUP, ps, add, port, type, id, aid, net, "auto", path, host, "", tls, sni,
-                   std::vector<std::string>{});
+                   alpnList, tribool(), tribool(), tribool(), tribool(), "", GetMember(jsondata, "fp"));
 }
 
 void explodeVmessConf(std::string content, std::vector<Proxy> &nodes) {
@@ -2023,6 +2035,23 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes) {
                                 pluginopts_mux = safe_as<bool>(singleproxy["plugin-opts"]["mux"]) ? "4" : "";
                             }
                             break;
+                        case "shadow-tls"_hash:
+                        case "restls"_hash:
+                        case "kcptun"_hash:
+                            // 丢掉插件会退化成连不上的裸 SS。plugin-opts 按 SIP003 "k=v;k=v" 存，
+                            // 与 ss 链接的 plugin 参数同一表示，导出 Clash 时再拆回
+                            // ponytail: 只取标量；值含 ';' 或数组（shadow-tls 的 alpn）会丢，mihomo 有默认值
+                            plugin = safe_as<std::string>(singleproxy["plugin"]);
+                            if (singleproxy["plugin-opts"].IsMap()) {
+                                for (const auto &kv : singleproxy["plugin-opts"]) {
+                                    if (!kv.second.IsScalar())
+                                        continue;
+                                    if (!pluginopts.empty())
+                                        pluginopts += ";";
+                                    pluginopts += kv.first.as<std::string>() + "=" + kv.second.as<std::string>();
+                                }
+                            }
+                            break;
                         default:
                             break;
                     }
@@ -2098,6 +2127,8 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes) {
 
                 socksConstruct(node, group, ps, server, port, user, password, udp, tfo, scv,
                                underlying_proxy);
+                // 丢掉 tls 会让账号密码改走明文
+                node.TLSSecure = safe_as<std::string>(singleproxy["tls"]) == "true";
                 break;
             case "ssr"_hash:
                 group = SSR_DEFAULT_GROUP;
@@ -2454,7 +2485,8 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes) {
                 {
                     // 新增 mihomo 参数读取
                     std::string fingerprint_val, ca_val, ca_str_val;
-                    uint32_t recv_window_conn_val = 0, recv_window_val = 0, hop_interval_val = 0;
+                    uint32_t recv_window_conn_val = 0, recv_window_val = 0;
+                    std::string hop_interval_val;
                     tribool disable_mtu_discovery_flag, fast_open_flag;
 
                     singleproxy["fingerprint"] >>= fingerprint_val;
@@ -2469,9 +2501,8 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes) {
                     if (singleproxy["disable-mtu-discovery"].IsDefined()) {
                         disable_mtu_discovery_flag = safe_as<std::string>(singleproxy["disable-mtu-discovery"]) == "true";
                     }
-                    if (singleproxy["hop-interval"].IsDefined()) {
-                        hop_interval_val = safe_as<uint32_t>(singleproxy["hop-interval"]);
-                    }
+                    // mihomo 的 hop-interval 是字符串，可写范围 "20-40"，按整数读会抛异常
+                    singleproxy["hop-interval"] >>= hop_interval_val;
                     if (singleproxy["fast-open"].IsDefined()) {
                         fast_open_flag = safe_as<std::string>(singleproxy["fast-open"]) == "true";
                     }
@@ -2514,7 +2545,8 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes) {
                 {
                     // 新增 mihomo 参数读取
                     std::string mport_val, fingerprint_val, ca_val, ca_str_val;
-                    uint32_t cwnd_val = 0, hop_interval_val = 0;
+                    uint32_t cwnd_val = 0;
+                    std::string hop_interval_val;
                     uint64_t init_stream_recv_window = 0, max_stream_recv_window = 0;
                     uint64_t init_conn_recv_window = 0, max_conn_recv_window = 0;
 
@@ -2525,9 +2557,7 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes) {
                     if (singleproxy["cwnd"].IsDefined()) {
                         cwnd_val = safe_as<uint32_t>(singleproxy["cwnd"]);
                     }
-                    if (singleproxy["hop-interval"].IsDefined()) {
-                        hop_interval_val = safe_as<uint32_t>(singleproxy["hop-interval"]);
-                    }
+                    singleproxy["hop-interval"] >>= hop_interval_val;
                     if (singleproxy["initial-stream-receive-window"].IsDefined()) {
                         init_stream_recv_window = safe_as<uint64_t>(singleproxy["initial-stream-receive-window"]);
                     }
@@ -2654,6 +2684,10 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes) {
                 // 导致 clash→clash 丢失该字段。用条件读取避免键缺失时清空已有值。
                 if (singleproxy["client-fingerprint"].IsDefined())
                     singleproxy["client-fingerprint"] >>= node.ClientFingerprint;
+                break;
+            case ProxyType::Shadowsocks:
+                // shadow-tls/restls 的 uTLS 指纹取自 ss 节点顶层，丢了会退回 Go 默认 ClientHello
+                singleproxy["client-fingerprint"] >>= node.ClientFingerprint;
                 break;
             default:
                 break;

@@ -500,6 +500,8 @@ proxyToClash(std::vector<Proxy> &nodes, YAML::Node &yamlnode, const ProxyGroupCo
                 singleproxy["type"] = "ss";
                 singleproxy["cipher"] = x.EncryptMethod;
                 setYamlString(singleproxy["password"], x.Password);
+                if (!x.ClientFingerprint.empty())
+                    singleproxy["client-fingerprint"] = x.ClientFingerprint;
                 // 新增 mihomo 参数输出
                 if (!x.UdpOverTcp.is_undef()) {
                     singleproxy["udp-over-tcp"] = x.UdpOverTcp.get();
@@ -539,6 +541,18 @@ proxyToClash(std::vector<Proxy> &nodes, YAML::Node &yamlnode, const ProxyGroupCo
                         singleproxy["plugin-opts"]["mux"] = pluginopts.find("mux") != std::string::npos;
                         if (!scv.is_undef())
                             singleproxy["plugin-opts"]["skip-cert-verify"] = scv.get();
+                        break;
+                    case "shadow-tls"_hash:
+                    case "restls"_hash:
+                    case "kcptun"_hash:
+                        // SIP003 "k=v;k=v" 原样拆回；mihomo 插件解码是弱类型，数字/布尔给字符串也认
+                        singleproxy["plugin"] = x.Plugin;
+                        singleproxy["plugin-opts"] = YAML::Node(YAML::NodeType::Map);
+                        for (const std::string &kv : split(x.PluginOption, ";")) {
+                            auto eq = kv.find('=');
+                            if (eq != std::string::npos)
+                                singleproxy["plugin-opts"][kv.substr(0, eq)] = kv.substr(eq + 1);
+                        }
                         break;
                 }
                 break;
@@ -618,7 +632,9 @@ proxyToClash(std::vector<Proxy> &nodes, YAML::Node &yamlnode, const ProxyGroupCo
                         break;
                     case "grpc"_hash:
                         singleproxy["network"] = x.TransferProtocol;
-                        singleproxy["servername"] = x.Host;
+                        // 链接里显式的 sni 优先，Host 只作缺省回退
+                        if (x.ServerName.empty() && !x.Host.empty())
+                            singleproxy["servername"] = x.Host;
                         singleproxy["grpc-opts"]["grpc-service-name"] = x.Path;
                         break;
                     default:
@@ -661,6 +677,8 @@ proxyToClash(std::vector<Proxy> &nodes, YAML::Node &yamlnode, const ProxyGroupCo
                 if (!x.Password.empty()) {
                     setYamlString(singleproxy["password"], x.Password);
                 }
+                if (x.TLSSecure)
+                    singleproxy["tls"] = true;
                 if (!scv.is_undef())
                     singleproxy["skip-cert-verify"] = scv.get();
                 break;
@@ -810,7 +828,7 @@ proxyToClash(std::vector<Proxy> &nodes, YAML::Node &yamlnode, const ProxyGroupCo
                     singleproxy["recv-window"] = x.RecvWindow;
                 if (!x.DisableMtuDiscovery.is_undef())
                     singleproxy["disable-mtu-discovery"] = x.DisableMtuDiscovery.get();
-                if (x.HopInterval > 0)
+                if (!x.HopInterval.empty())
                     singleproxy["hop-interval"] = x.HopInterval;
                 break;
             case ProxyType::Hysteria2:
@@ -847,7 +865,7 @@ proxyToClash(std::vector<Proxy> &nodes, YAML::Node &yamlnode, const ProxyGroupCo
                     singleproxy["ca"] = x.Ca;
                 if (x.CWND > 0)
                     singleproxy["cwnd"] = x.CWND;
-                if (x.HopInterval > 0)
+                if (!x.HopInterval.empty())
                     singleproxy["hop-interval"] = x.HopInterval;
                 if (x.InitialStreamReceiveWindow > 0)
                     singleproxy["initial-stream-receive-window"] = x.InitialStreamReceiveWindow;

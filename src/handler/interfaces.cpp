@@ -584,11 +584,12 @@ std::string subconverter(RESPONSE_CALLBACK_ARGS) {
             x = regTrim(x);
             writeLog(0, "Fetching node data from url '" + x + "'.", LOG_LEVEL_INFO);
             if (addNodes(x, insert_nodes, groupID, parse_set) == -1) {
-                if (global.skipFailedLinks)
-                    writeLog(0, "The following link doesn't contain any valid node info: " + x, LOG_LEVEL_WARNING);
-                else {
+                writeLog(0, "The following link doesn't contain any valid node info: " + x, LOG_LEVEL_WARNING);
+                if (!global.skipFailedLinks) {
                     *status_code = 400;
-                    return "The following link doesn't contain any valid node info: " + x;
+                    // 响应只给序号：链接常带订阅 token，会落进客户端报错和日志
+                    return "Insert source #" + std::to_string(-groupID) +
+                           " could not be fetched or contains no valid node info.";
                 }
             }
             groupID--;
@@ -602,11 +603,11 @@ std::string subconverter(RESPONSE_CALLBACK_ARGS) {
         //std::cerr<<"Fetching node data from url '"<<x<<"'."<<std::endl;
         writeLog(0, "Fetching node data from url '" + x + "'.", LOG_LEVEL_INFO);
         if (addNodes(x, nodes, groupID, parse_set) == -1) {
-            if (global.skipFailedLinks)
-                writeLog(0, "The following link doesn't contain any valid node info: " + x, LOG_LEVEL_WARNING);
-            else {
+            writeLog(0, "The following link doesn't contain any valid node info: " + x, LOG_LEVEL_WARNING);
+            if (!global.skipFailedLinks) {
                 *status_code = 400;
-                return "The following link doesn't contain any valid node info: " + x;
+                return "Subscription source #" + std::to_string(groupID + 1) +
+                       " could not be fetched or contains no valid node info.";
             }
         }
         groupID++;
@@ -1036,15 +1037,16 @@ std::string surgeConfToClash(RESPONSE_CALLBACK_ARGS) {
     parse_set.request_header = &request.headers;
     parse_set.sub_info = &subInfo;
     parse_set.authorized = !global.APIMode;
-    for (std::string &x: links) {
+    for (size_t i = 0; i < links.size(); i++) {
+        std::string &x = links[i];
         //std::cerr<<"Fetching node data from url '"<<x<<"'."<<std::endl;
         writeLog(0, "Fetching node data from url '" + x + "'.", LOG_LEVEL_INFO);
         if (addNodes(x, nodes, 0, parse_set) == -1) {
-            if (global.skipFailedLinks)
-                writeLog(0, "The following link doesn't contain any valid node info: " + x, LOG_LEVEL_WARNING);
-            else {
+            writeLog(0, "The following link doesn't contain any valid node info: " + x, LOG_LEVEL_WARNING);
+            if (!global.skipFailedLinks) {
                 *status_code = 400;
-                return "The following link doesn't contain any valid node info: " + x;
+                return "Subscription source #" + std::to_string(i + 1) +
+                       " could not be fetched or contains no valid node info.";
             }
         }
     }

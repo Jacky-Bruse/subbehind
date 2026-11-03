@@ -28,7 +28,8 @@ void hysteriaConstruct(Proxy &node, const std::string &group, const std::string 
                        tribool tls13 = tribool(), const std::string &underlying_proxy = "",
                        const std::string &fingerprint = "", const std::string &ca = "", const std::string &ca_str = "",
                        uint32_t recv_window_conn = 0, uint32_t recv_window = 0,
-                       tribool disable_mtu_discovery = tribool(), uint32_t hop_interval = 0, tribool fast_open = tribool());
+                       tribool disable_mtu_discovery = tribool(), const std::string &hop_interval = "",
+                       tribool fast_open = tribool());
 
 void hysteria2Construct(Proxy &node, const std::string &group, const std::string &remarks, const std::string &add,
                         const std::string &port, const std::string &password, const std::string &host,
@@ -38,7 +39,7 @@ void hysteria2Construct(Proxy &node, const std::string &group, const std::string
                         tribool udp, tribool tfo, tribool scv, const std::string &underlying_proxy = "",
                         const std::string &mport = "", const std::string &fingerprint = "",
                         const std::string &ca = "", const std::string &ca_str = "",
-                        uint32_t cwnd = 0, uint32_t hop_interval = 0,
+                        uint32_t cwnd = 0, const std::string &hop_interval = "",
                         uint64_t init_stream_recv_window = 0, uint64_t max_stream_recv_window = 0,
                         uint64_t init_conn_recv_window = 0, uint64_t max_conn_recv_window = 0);
 

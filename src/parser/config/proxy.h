@@ -221,7 +221,7 @@ struct Proxy {
     uint64_t MaxConnectionReceiveWindow = 0;
     uint32_t UdpMTU = 0;
     tribool DisableMtuDiscovery;
-    uint32_t HopInterval = 0;
+    String HopInterval;               // mihomo 为字符串，支持 "30" 与范围 "20-40"
     uint32_t CWND = 0;
 
     // ===== VLESS =====

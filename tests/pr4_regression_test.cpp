@@ -4186,6 +4186,101 @@ void test_tuic_link_v2rayn_encoded_userinfo() {
     require(nodes.empty(), "TUIC link without port must be dropped");
 }
 
+std::string export_clash_list(std::vector<Proxy> &nodes) {
+    std::vector<RulesetContent> rulesets;
+    ProxyGroupConfigs groups;
+    extra_settings ext;
+    ext.nodelist = true;
+    ext.clash_new_field_name = true;
+    return proxyToClash(nodes, "", rulesets, groups, false, ext);
+}
+
+// mihomo 的 hop-interval 是字符串，范围写法曾让整份订阅解析抛异常
+void test_hysteria2_hop_interval_range_passthrough() {
+    const Proxy node = parse_clash(R"(proxies:
+  - {name: hy2, type: hysteria2, server: h.example.com, port: 443, password: pw, ports: 20000-30000, hop-interval: 20-40}
+)");
+    std::vector<Proxy> nodes{node};
+    const std::string exported = export_clash_list(nodes);
+    require(exported.find("hop-interval: 20-40") != std::string::npos, "hop-interval range must pass through");
+
+    const Proxy plain = parse_clash(R"(proxies:
+  - {name: hy2, type: hysteria2, server: h.example.com, port: 443, password: pw, hop-interval: 30}
+)");
+    nodes = {plain};
+    require(export_clash_list(nodes).find("hop-interval: 30") != std::string::npos,
+            "integer hop-interval must still pass through");
+}
+
+// shadow-tls/restls/kcptun 插件曾被清掉，节点退化成连不上的裸 SS
+void test_ss_mihomo_plugins_preserved() {
+    std::vector<Proxy> nodes;
+    explodeSub(R"(proxies:
+  - {name: st, type: ss, server: s.example.com, port: 443, cipher: aes-128-gcm, password: pw, client-fingerprint: firefox, plugin: shadow-tls, plugin-opts: {host: cloud.example.com, password: stpw, version: 3}}
+  - {name: rl, type: ss, server: s.example.com, port: 443, cipher: aes-128-gcm, password: pw, plugin: restls, plugin-opts: {host: cloud.example.com, password: rp, version-hint: tls13, restls-script: "300?100<1"}}
+  - {name: kc, type: ss, server: s.example.com, port: 443, cipher: aes-128-gcm, password: pw, plugin: kcptun, plugin-opts: {key: k, crypt: aes, mode: fast}}
+)", nodes);
+    require(nodes.size() == 3, "expected three SS nodes");
+    const std::string exported = export_clash_list(nodes);
+    require(exported.find("plugin: shadow-tls") != std::string::npos &&
+            exported.find("host: cloud.example.com") != std::string::npos &&
+            exported.find("password: stpw") != std::string::npos &&
+            exported.find("version: 3") != std::string::npos,
+            "shadow-tls plugin and opts must round-trip");
+    require(exported.find("client-fingerprint: firefox") != std::string::npos,
+            "ss client-fingerprint (used by shadow-tls/restls) must round-trip");
+    require(exported.find("plugin: restls") != std::string::npos &&
+            exported.find("version-hint: tls13") != std::string::npos &&
+            exported.find("300?100<1") != std::string::npos,
+            "restls plugin and opts must round-trip");
+    require(exported.find("plugin: kcptun") != std::string::npos && exported.find("crypt: aes") != std::string::npos,
+            "kcptun plugin and opts must round-trip");
+
+    // SIP003 链接与 Clash 输入共用同一表示
+    nodes.clear();
+    explodeSub("ss://YWVzLTEyOC1nY206cHc@s.example.com:443?plugin=" +
+               urlEncode("shadow-tls;host=cloud.example.com;password=stpw;version=3") + "#st-link", nodes);
+    require(nodes.size() == 1, "expected SIP003 shadow-tls link to parse");
+    const std::string link_exported = export_clash_list(nodes);
+    require(link_exported.find("plugin: shadow-tls") != std::string::npos &&
+            link_exported.find("version: 3") != std::string::npos,
+            "SIP003 shadow-tls link must export the plugin to Clash");
+}
+
+void test_socks5_tls_preserved() {
+    const Proxy node = parse_clash(R"(proxies:
+  - {name: s5, type: socks5, server: s.example.com, port: 1080, username: u, password: p, tls: true}
+)");
+    require(node.TLSSecure, "socks5 tls must be parsed");
+    std::vector<Proxy> nodes{node};
+    require(export_clash_list(nodes).find("tls: true") != std::string::npos, "socks5 tls must be exported");
+
+    const Proxy plain = parse_clash(R"(proxies:
+  - {name: s5, type: socks5, server: s.example.com, port: 1080}
+)");
+    nodes = {plain};
+    require(export_clash_list(nodes).find("tls:") == std::string::npos, "plain socks5 must not gain tls");
+}
+
+// v2rayN vmess 链接的 alpn/fp 曾被丢弃；gRPC 的显式 sni 曾被 Host 覆盖
+void test_vmess_link_alpn_fp_and_grpc_sni() {
+    const std::string uuid = "11111111-2222-3333-4444-555555555555";
+    const std::string tcp = R"({"v":"2","ps":"vm","add":"v.example.com","port":"443","id":")" + uuid +
+                            R"(","aid":"0","net":"tcp","tls":"tls","sni":"sni.example.com","fp":"firefox","alpn":"h3,h2"})";
+    std::vector<Proxy> nodes{parse_link("vmess://" + base64Encode(tcp))};
+    std::string exported = export_clash_list(nodes);
+    require(exported.find("client-fingerprint: firefox") != std::string::npos, "vmess fp must be kept");
+    require(exported.find("alpn: [h3, h2]") != std::string::npos, "vmess alpn must be kept");
+
+    const std::string grpc = R"({"v":"2","ps":"vm","add":"v.example.com","port":"443","id":")" + uuid +
+                             R"(","aid":"0","net":"grpc","path":"svc","tls":"tls","sni":"sni.example.com"})";
+    nodes = {parse_link("vmess://" + base64Encode(grpc))};
+    exported = export_clash_list(nodes);
+    require(exported.find("servername: sni.example.com") != std::string::npos &&
+            exported.find("servername: v.example.com") == std::string::npos,
+            "vmess grpc must keep explicit sni");
+}
+
 int main() {
     try {
         test_vmess_conf_reads_mixed_case_wssettings();
@@ -4309,6 +4404,10 @@ int main() {
         test_anytls_link_default_port();
         test_link_userinfo_special_chars_roundtrip();
         test_tuic_link_v2rayn_encoded_userinfo();
+        test_hysteria2_hop_interval_range_passthrough();
+        test_ss_mihomo_plugins_preserved();
+        test_socks5_tls_preserved();
+        test_vmess_link_alpn_fp_and_grpc_sni();
     } catch (const std::exception &e) {
         std::cerr << "pr4_regression_test failed: " << e.what() << '\n';
         return 1;
