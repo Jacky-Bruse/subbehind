@@ -1558,6 +1558,12 @@ std::string proxyToSurge(std::vector<Proxy> &nodes, const std::string &base_conf
                 local_port++;
                 break;
             case ProxyType::SOCKS5:
+                // 输出普通 socks5 会让账号密码走明文；socks5-tls 语法未核实，先跳过
+                if (x.TLSSecure) {
+                    writeLog(0, "Skipping SOCKS5 node '" + x.Remark + "': TLS socks5 not exported for Surge",
+                             LOG_LEVEL_WARNING);
+                    continue;
+                }
                 proxy = "socks5, " + hostname + ", " + port;
                 if (!username.empty())
                     proxy += ", username=" + username;
@@ -2627,7 +2633,9 @@ void proxyToQuanX(std::vector<Proxy> &nodes, INIReader &ini, std::vector<Ruleset
                 if (!username.empty() && !password.empty()) {
                     proxyStr += ", username=" + username + ", password=" + password;
                     if (tlssecure) {
-                        proxyStr += ", over-tls=true, tls-host=" + host;
+                        proxyStr += ", over-tls=true";
+                        if (!host.empty())
+                            proxyStr += ", tls-host=" + host;
                         if (!tls13.is_undef())
                             proxyStr += ", tls13=" + std::string(tls13 ? "true" : "false");
                     } else {
@@ -3565,6 +3573,12 @@ proxyToSingBox(std::vector<Proxy> &nodes, rapidjson::Document &json,
                 break;
             }
             case ProxyType::SOCKS5: {
+                // sing-box 的 socks 出站没有 tls 字段，且按未知字段报错拒载整份配置
+                if (x.TLSSecure) {
+                    writeLog(0, "Skipping SOCKS5 node '" + x.Remark + "': sing-box socks does not support TLS",
+                             LOG_LEVEL_WARNING);
+                    continue;
+                }
                 addSingBoxCommonMembers(proxy, x, "socks", allocator);
                 proxy.AddMember("version", "5", allocator);
                 proxy.AddMember("username", rapidjson::StringRef(x.Username.c_str()), allocator);

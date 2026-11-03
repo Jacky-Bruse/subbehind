@@ -1908,794 +1908,799 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes) {
     uint32_t index = nodes.size();
     const std::string section = yamlnode["proxies"].IsDefined() ? "proxies" : "Proxy";
     for (uint32_t i = 0; i < yamlnode[section].size(); i++) {
-        std::string proxytype, ps, server, port, cipher, group, password = "", ports, tempPassword; //common
-        std::string type = "none", id, aid = "0", net = "tcp", path, host, edge, tls, sni; //vmess
-        std::string fp = "chrome", pbk, sid, packet_encoding, encryption; //vless
-        std::string plugin, pluginopts, pluginopts_mode, pluginopts_host, pluginopts_mux; //ss
-        std::string protocol, protoparam, obfs, obfsparam; //ssr
-        std::string flow, mode, xhttp_mode, xhttp_headers_json, xhttp_padding_bytes, xhttp_clash_download, xhttp_sc_max_post, xhttp_reuse_json, xhttp_clash_opts; //trojan/xhttp
-        uint32_t grpc_max_connections = 0, grpc_min_streams = 0, grpc_max_streams = 0;
-        tribool xhttp_no_grpc_header;
-        std::string user; //socks
-        std::string ip, ipv6, private_key, public_key, mtu; //wireguard
-        std::string auth, up, down, obfsParam, insecure, alpn; //hysteria
-        std::string obfsPassword; //hysteria2
-        std::string congestion_control, udp_relay_mode, token; // tuic
-        std::string underlying_proxy;
-        string_array dns_server;
-        std::vector<String> alpns;
-        String alpn2;
-        std::string fingerprint, multiplexing, transfer_protocol, v2ray_http_upgrade;
-        tribool udp, tfo, scv;
-        bool reduceRtt, disableSni; //tuic
-        std::vector<std::string> alpnList;
-        Proxy node;
-        singleproxy = yamlnode[section][i];
-        singleproxy["type"] >>= proxytype;
-        proxytype = toLower(proxytype);
-        singleproxy["name"] >>= ps;
-        singleproxy["server"] >>= server;
-        singleproxy["port"] >>= port;
-        singleproxy["port-range"] >>= ports;
+        // 单个节点的字段异常（如整数字段写了范围或非数字）只跳过该节点，不让整份订阅失败
+        try {
+            std::string proxytype, ps, server, port, cipher, group, password = "", ports, tempPassword; //common
+            std::string type = "none", id, aid = "0", net = "tcp", path, host, edge, tls, sni; //vmess
+            std::string fp = "chrome", pbk, sid, packet_encoding, encryption; //vless
+            std::string plugin, pluginopts, pluginopts_mode, pluginopts_host, pluginopts_mux; //ss
+            std::string protocol, protoparam, obfs, obfsparam; //ssr
+            std::string flow, mode, xhttp_mode, xhttp_headers_json, xhttp_padding_bytes, xhttp_clash_download, xhttp_sc_max_post, xhttp_reuse_json, xhttp_clash_opts; //trojan/xhttp
+            uint32_t grpc_max_connections = 0, grpc_min_streams = 0, grpc_max_streams = 0;
+            tribool xhttp_no_grpc_header;
+            std::string user; //socks
+            std::string ip, ipv6, private_key, public_key, mtu; //wireguard
+            std::string auth, up, down, obfsParam, insecure, alpn; //hysteria
+            std::string obfsPassword; //hysteria2
+            std::string congestion_control, udp_relay_mode, token; // tuic
+            std::string underlying_proxy;
+            string_array dns_server;
+            std::vector<String> alpns;
+            String alpn2;
+            std::string fingerprint, multiplexing, transfer_protocol, v2ray_http_upgrade;
+            tribool udp, tfo, scv;
+            bool reduceRtt, disableSni; //tuic
+            std::vector<std::string> alpnList;
+            Proxy node;
+            singleproxy = yamlnode[section][i];
+            singleproxy["type"] >>= proxytype;
+            proxytype = toLower(proxytype);
+            singleproxy["name"] >>= ps;
+            singleproxy["server"] >>= server;
+            singleproxy["port"] >>= port;
+            singleproxy["port-range"] >>= ports;
 
-        if (port.empty() || port == "0")
-            if (ports.empty())
-                continue;
-        udp = safe_as<std::string>(singleproxy["udp"]);
-        scv = safe_as<std::string>(singleproxy["skip-cert-verify"]);
-        singleproxy["dialer-proxy"] >>= underlying_proxy;
-        // BasicOption 拨号选项：mihomo 所有出站协议共有，故在此统一读取，
-        // 不经各协议的 construct 形参传递（那条路要给十余个协议改签名）。
-        if (singleproxy["mptcp"].IsDefined())
-            node.MPTCP = safe_as<std::string>(singleproxy["mptcp"]) == "true";
-        singleproxy["interface-name"] >>= node.InterfaceName;
-        if (singleproxy["routing-mark"].IsDefined())
-            node.RoutingMark = safe_as<int>(singleproxy["routing-mark"]);
-        switch (hash_(proxytype)) {
-            case "vmess"_hash:
-                singleproxy["uuid"] >>= id;
-                if (id.length() < 36) {
+            if (port.empty() || port == "0")
+                if (ports.empty())
+                    continue;
+            udp = safe_as<std::string>(singleproxy["udp"]);
+            scv = safe_as<std::string>(singleproxy["skip-cert-verify"]);
+            singleproxy["dialer-proxy"] >>= underlying_proxy;
+            // BasicOption 拨号选项：mihomo 所有出站协议共有，故在此统一读取，
+            // 不经各协议的 construct 形参传递（那条路要给十余个协议改签名）。
+            if (singleproxy["mptcp"].IsDefined())
+                node.MPTCP = safe_as<std::string>(singleproxy["mptcp"]) == "true";
+            singleproxy["interface-name"] >>= node.InterfaceName;
+            if (singleproxy["routing-mark"].IsDefined())
+                node.RoutingMark = safe_as<int>(singleproxy["routing-mark"]);
+            switch (hash_(proxytype)) {
+                case "vmess"_hash:
+                    singleproxy["uuid"] >>= id;
+                    if (id.length() < 36) {
+                        break;
+                    }
+                    group = V2RAY_DEFAULT_GROUP;
+                    singleproxy["alterId"] >>= aid;
+                    singleproxy["cipher"] >>= cipher;
+                    net = singleproxy["network"].IsDefined() ? safe_as<std::string>(singleproxy["network"]) : "tcp";
+                    singleproxy["servername"] >>= sni;
+                    switch (hash_(net)) {
+                        case "http"_hash:
+                            singleproxy["http-opts"]["path"][0] >>= path;
+                            singleproxy["http-opts"]["headers"]["Host"][0] >>= host;
+                            edge.clear();
+                            break;
+                        case "ws"_hash:
+                            if (singleproxy["ws-opts"].IsDefined()) {
+                                path = singleproxy["ws-opts"]["path"].IsDefined()
+                                           ? safe_as<std::string>(
+                                               singleproxy["ws-opts"]["path"])
+                                           : "/";
+                                singleproxy["ws-opts"]["headers"]["Host"] >>= host;
+                                if (host.empty()) {
+                                    singleproxy["ws-opts"]["headers"]["host"] >>= host;
+                                }
+                                singleproxy["ws-opts"]["headers"]["Edge"] >>= edge;
+                            } else {
+                                path = singleproxy["ws-path"].IsDefined()
+                                           ? safe_as<std::string>(singleproxy["ws-path"])
+                                           : "/";
+                                singleproxy["ws-headers"]["Host"] >>= host;
+                                singleproxy["ws-headers"]["Edge"] >>= edge;
+                            }
+                            break;
+                        case "h2"_hash:
+                            singleproxy["h2-opts"]["path"] >>= path;
+                            singleproxy["h2-opts"]["host"][0] >>= host;
+                            edge.clear();
+                            break;
+                        case "grpc"_hash:
+                            singleproxy["servername"] >>= host;
+                            singleproxy["grpc-opts"]["grpc-service-name"] >>= path;
+                            edge.clear();
+                            break;
+                    }
+                    tls = safe_as<std::string>(singleproxy["tls"]) == "true" ? "tls" : "";
+                    singleproxy["alpn"] >>= alpnList;
+                    vmessConstruct(node, group, ps, server, port, "", id, aid, net, cipher, path, host, edge, tls, sni,
+                                   alpnList, udp,
+                                   tfo, scv, tribool(), underlying_proxy);
+                    // VMess AEAD 专有能力，VLESS 无此概念（mihomo VmessOption / sing-box
+                    // VMessOutboundOptions 才有）。在 construct 之后赋值，不焊进函数签名。
+                    if (singleproxy["global-padding"].IsDefined())
+                        node.GlobalPadding = safe_as<std::string>(singleproxy["global-padding"]) == "true";
+                    if (singleproxy["authenticated-length"].IsDefined())
+                        node.AuthenticatedLength =
+                            safe_as<std::string>(singleproxy["authenticated-length"]) == "true";
                     break;
-                }
-                group = V2RAY_DEFAULT_GROUP;
-                singleproxy["alterId"] >>= aid;
-                singleproxy["cipher"] >>= cipher;
-                net = singleproxy["network"].IsDefined() ? safe_as<std::string>(singleproxy["network"]) : "tcp";
-                singleproxy["servername"] >>= sni;
-                switch (hash_(net)) {
-                    case "http"_hash:
-                        singleproxy["http-opts"]["path"][0] >>= path;
-                        singleproxy["http-opts"]["headers"]["Host"][0] >>= host;
-                        edge.clear();
-                        break;
-                    case "ws"_hash:
-                        if (singleproxy["ws-opts"].IsDefined()) {
-                            path = singleproxy["ws-opts"]["path"].IsDefined()
-                                       ? safe_as<std::string>(
-                                           singleproxy["ws-opts"]["path"])
-                                       : "/";
-                            singleproxy["ws-opts"]["headers"]["Host"] >>= host;
-                            if (host.empty()) {
-                                singleproxy["ws-opts"]["headers"]["host"] >>= host;
-                            }
-                            singleproxy["ws-opts"]["headers"]["Edge"] >>= edge;
-                        } else {
-                            path = singleproxy["ws-path"].IsDefined()
-                                       ? safe_as<std::string>(singleproxy["ws-path"])
-                                       : "/";
-                            singleproxy["ws-headers"]["Host"] >>= host;
-                            singleproxy["ws-headers"]["Edge"] >>= edge;
-                        }
-                        break;
-                    case "h2"_hash:
-                        singleproxy["h2-opts"]["path"] >>= path;
-                        singleproxy["h2-opts"]["host"][0] >>= host;
-                        edge.clear();
-                        break;
-                    case "grpc"_hash:
-                        singleproxy["servername"] >>= host;
-                        singleproxy["grpc-opts"]["grpc-service-name"] >>= path;
-                        edge.clear();
-                        break;
-                }
-                tls = safe_as<std::string>(singleproxy["tls"]) == "true" ? "tls" : "";
-                singleproxy["alpn"] >>= alpnList;
-                vmessConstruct(node, group, ps, server, port, "", id, aid, net, cipher, path, host, edge, tls, sni,
-                               alpnList, udp,
-                               tfo, scv, tribool(), underlying_proxy);
-                // VMess AEAD 专有能力，VLESS 无此概念（mihomo VmessOption / sing-box
-                // VMessOutboundOptions 才有）。在 construct 之后赋值，不焊进函数签名。
-                if (singleproxy["global-padding"].IsDefined())
-                    node.GlobalPadding = safe_as<std::string>(singleproxy["global-padding"]) == "true";
-                if (singleproxy["authenticated-length"].IsDefined())
-                    node.AuthenticatedLength =
-                        safe_as<std::string>(singleproxy["authenticated-length"]) == "true";
-                break;
-            case "ss"_hash:
-                group = SS_DEFAULT_GROUP;
+                case "ss"_hash:
+                    group = SS_DEFAULT_GROUP;
 
-                singleproxy["cipher"] >>= cipher;
-                singleproxy["password"] >>= password;
-                if (singleproxy["plugin"].IsDefined()) {
-                    switch (hash_(safe_as<std::string>(singleproxy["plugin"]))) {
-                        case "obfs"_hash:
-                            plugin = "obfs-local";
-                            if (singleproxy["plugin-opts"].IsDefined()) {
-                                singleproxy["plugin-opts"]["mode"] >>= pluginopts_mode;
-                                singleproxy["plugin-opts"]["host"] >>= pluginopts_host;
-                            }
+                    singleproxy["cipher"] >>= cipher;
+                    singleproxy["password"] >>= password;
+                    if (singleproxy["plugin"].IsDefined()) {
+                        switch (hash_(safe_as<std::string>(singleproxy["plugin"]))) {
+                            case "obfs"_hash:
+                                plugin = "obfs-local";
+                                if (singleproxy["plugin-opts"].IsDefined()) {
+                                    singleproxy["plugin-opts"]["mode"] >>= pluginopts_mode;
+                                    singleproxy["plugin-opts"]["host"] >>= pluginopts_host;
+                                }
+                                break;
+                            case "v2ray-plugin"_hash:
+                                plugin = "v2ray-plugin";
+                                if (singleproxy["plugin-opts"].IsDefined()) {
+                                    singleproxy["plugin-opts"]["mode"] >>= pluginopts_mode;
+                                    singleproxy["plugin-opts"]["host"] >>= pluginopts_host;
+                                    tls = safe_as<bool>(singleproxy["plugin-opts"]["tls"]) ? "tls;" : "";
+                                    singleproxy["plugin-opts"]["path"] >>= path;
+                                    pluginopts_mux = safe_as<bool>(singleproxy["plugin-opts"]["mux"]) ? "4" : "";
+                                }
+                                break;
+                            case "shadow-tls"_hash:
+                            case "restls"_hash:
+                            case "kcptun"_hash:
+                                // 丢掉插件会退化成连不上的裸 SS。plugin-opts 按 SIP003 "k=v;k=v" 存，
+                                // 与 ss 链接的 plugin 参数同一表示，导出 Clash 时再拆回
+                                // ponytail: 只取标量；值含 ';' 或数组（shadow-tls 的 alpn）会丢，mihomo 有默认值
+                                plugin = safe_as<std::string>(singleproxy["plugin"]);
+                                if (singleproxy["plugin-opts"].IsMap()) {
+                                    for (const auto &kv : singleproxy["plugin-opts"]) {
+                                        if (!kv.second.IsScalar())
+                                            continue;
+                                        if (!pluginopts.empty())
+                                            pluginopts += ";";
+                                        pluginopts += kv.first.as<std::string>() + "=" + kv.second.as<std::string>();
+                                    }
+                                }
+                                break;
+                            default:
+                                break;
+                        }
+                    } else if (singleproxy["obfs"].IsDefined()) {
+                        plugin = "obfs-local";
+                        singleproxy["obfs"] >>= pluginopts_mode;
+                        singleproxy["obfs-host"] >>= pluginopts_host;
+                    } else if (safe_as<std::string>(singleproxy["network"]) == "ws") {
+                        // Sub-Store 等会给 ss 透传 xray 风格的 network/ws-opts（mihomo 无此字段），
+                        // 线上格式与 SIP003 v2ray-plugin(websocket) 等价，按插件映射
+                        plugin = "v2ray-plugin";
+                        pluginopts_mode = "websocket";
+                        tls = safe_as<bool>(singleproxy["tls"]) ? "tls;" : "";
+                        path.clear();
+                        pluginopts_host.clear();
+                        pluginopts_mux.clear();
+                        singleproxy["ws-opts"]["path"] >>= path;
+                        singleproxy["ws-opts"]["headers"]["Host"] >>= pluginopts_host;
+                        if (pluginopts_host.empty())
+                            singleproxy["ws-opts"]["headers"]["host"] >>= pluginopts_host;
+                    } else {
+                        // xhttp/grpc 等 xray 传输在目标内核的 ss 上无法表达，
+                        // 静默输出裸 TCP 节点必然连不上，跳过并留日志
+                        std::string ssnet = safe_as<std::string>(singleproxy["network"]);
+                        if (!ssnet.empty() && ssnet != "tcp") {
+                            writeLog(0, "Skipping SS node '" + ps + "': unsupported network '" + ssnet + "'",
+                                     LOG_LEVEL_WARNING);
+                            continue;
+                        }
+                        plugin.clear();
+                    }
+
+                    switch (hash_(plugin)) {
+                        case "simple-obfs"_hash:
+                        case "obfs-local"_hash:
+                            pluginopts = "obfs=" + pluginopts_mode;
+                            pluginopts += pluginopts_host.empty() ? "" : ";obfs-host=" + pluginopts_host;
                             break;
                         case "v2ray-plugin"_hash:
-                            plugin = "v2ray-plugin";
-                            if (singleproxy["plugin-opts"].IsDefined()) {
-                                singleproxy["plugin-opts"]["mode"] >>= pluginopts_mode;
-                                singleproxy["plugin-opts"]["host"] >>= pluginopts_host;
-                                tls = safe_as<bool>(singleproxy["plugin-opts"]["tls"]) ? "tls;" : "";
-                                singleproxy["plugin-opts"]["path"] >>= path;
-                                pluginopts_mux = safe_as<bool>(singleproxy["plugin-opts"]["mux"]) ? "4" : "";
-                            }
+                            pluginopts = "mode=" + pluginopts_mode + ";" + tls;
+                            if (!pluginopts_host.empty())
+                                pluginopts += "host=" + pluginopts_host + ";";
+                            if (!path.empty())
+                                pluginopts += "path=" + path + ";";
+                            if (!pluginopts_mux.empty())
+                                pluginopts += "mux=" + pluginopts_mux + ";";
                             break;
-                        case "shadow-tls"_hash:
-                        case "restls"_hash:
-                        case "kcptun"_hash:
-                            // 丢掉插件会退化成连不上的裸 SS。plugin-opts 按 SIP003 "k=v;k=v" 存，
-                            // 与 ss 链接的 plugin 参数同一表示，导出 Clash 时再拆回
-                            // ponytail: 只取标量；值含 ';' 或数组（shadow-tls 的 alpn）会丢，mihomo 有默认值
-                            plugin = safe_as<std::string>(singleproxy["plugin"]);
-                            if (singleproxy["plugin-opts"].IsMap()) {
-                                for (const auto &kv : singleproxy["plugin-opts"]) {
-                                    if (!kv.second.IsScalar())
-                                        continue;
-                                    if (!pluginopts.empty())
-                                        pluginopts += ";";
-                                    pluginopts += kv.first.as<std::string>() + "=" + kv.second.as<std::string>();
-                                }
-                            }
+                    }
+
+                //support for go-shadowsocks2
+                    if (cipher == "AEAD_CHACHA20_POLY1305")
+                        cipher = "chacha20-ietf-poly1305";
+                    else if (strFind(cipher, "AEAD")) {
+                        cipher = replaceAllDistinct(replaceAllDistinct(cipher, "AEAD_", ""), "_", "-");
+                        std::transform(cipher.begin(), cipher.end(), cipher.begin(), ::tolower);
+                    }
+
+                    {
+                        // mihomo: udp-over-tcp(-version) 透传（Sub-Store 等会携带）
+                        tribool udp_over_tcp = safe_as<std::string>(singleproxy["udp-over-tcp"]);
+                        uint32_t uot_version = 0;
+                        if (singleproxy["udp-over-tcp-version"].IsDefined())
+                            uot_version = safe_as<uint32_t>(singleproxy["udp-over-tcp-version"]);
+                        ssConstruct(node, group, ps, server, port, password, cipher, plugin, pluginopts, udp, tfo, scv,
+                                    tribool(), underlying_proxy, udp_over_tcp, uot_version);
+                    }
+                    break;
+                case "socks5"_hash:
+                    group = SOCKS_DEFAULT_GROUP;
+
+                    singleproxy["username"] >>= user;
+                    singleproxy["password"] >>= password;
+
+                    socksConstruct(node, group, ps, server, port, user, password, udp, tfo, scv,
+                                   underlying_proxy);
+                    // 丢掉 tls 会让账号密码改走明文
+                    node.TLSSecure = safe_as<std::string>(singleproxy["tls"]) == "true";
+                    break;
+                case "ssr"_hash:
+                    group = SSR_DEFAULT_GROUP;
+
+                    singleproxy["cipher"] >>= cipher;
+                    if (cipher == "dummy") cipher = "none";
+                    singleproxy["password"] >>= password;
+                    singleproxy["protocol"] >>= protocol;
+                    singleproxy["obfs"] >>= obfs;
+                    if (singleproxy["protocol-param"].IsDefined())
+                        singleproxy["protocol-param"] >>= protoparam;
+                    else
+                        singleproxy["protocolparam"] >>= protoparam;
+                    if (singleproxy["obfs-param"].IsDefined())
+                        singleproxy["obfs-param"] >>= obfsparam;
+                    else
+                        singleproxy["obfsparam"] >>= obfsparam;
+
+                    ssrConstruct(node, group, ps, server, port, protocol, cipher, obfs, password, obfsparam, protoparam,
+                                 udp, tfo, scv, underlying_proxy);
+                    break;
+                case "http"_hash:
+                    group = HTTP_DEFAULT_GROUP;
+
+                    singleproxy["username"] >>= user;
+                    singleproxy["password"] >>= password;
+                    singleproxy["tls"] >>= tls;
+
+                    httpConstruct(node, group, ps, server, port, user, password, tls == "true", tfo, scv, tribool(),
+                                  underlying_proxy);
+                    break;
+                case "trojan"_hash:
+                    group = TROJAN_DEFAULT_GROUP;
+                    singleproxy["password"] >>= password;
+                    singleproxy["sni"] >>= host;
+                    singleproxy["sni"] >>= sni;
+                    // client-fingerprint 以配置为准，缺省留空（fp 变量默认值 chrome 仅用于 vless）
+                    fp.clear();
+                    singleproxy["client-fingerprint"] >>= fp;
+                    singleproxy["network"] >>= net;
+                    switch (hash_(net)) {
+                        case "grpc"_hash:
+                            singleproxy["grpc-opts"]["grpc-service-name"] >>= path;
+                            break;
+                        case "ws"_hash:
+                            singleproxy["ws-opts"]["path"] >>= path;
+                            // CDN 场景 ws Host 头可能与 SNI 不同；未定义时保留 sni 回退值
+                            if (singleproxy["ws-opts"]["headers"]["Host"].IsDefined())
+                                singleproxy["ws-opts"]["headers"]["Host"] >>= host;
+                            else if (singleproxy["ws-opts"]["headers"]["host"].IsDefined())
+                                singleproxy["ws-opts"]["headers"]["host"] >>= host;
                             break;
                         default:
+                            net = "tcp";
+                            path.clear();
                             break;
                     }
-                } else if (singleproxy["obfs"].IsDefined()) {
-                    plugin = "obfs-local";
-                    singleproxy["obfs"] >>= pluginopts_mode;
-                    singleproxy["obfs-host"] >>= pluginopts_host;
-                } else if (safe_as<std::string>(singleproxy["network"]) == "ws") {
-                    // Sub-Store 等会给 ss 透传 xray 风格的 network/ws-opts（mihomo 无此字段），
-                    // 线上格式与 SIP003 v2ray-plugin(websocket) 等价，按插件映射
-                    plugin = "v2ray-plugin";
-                    pluginopts_mode = "websocket";
-                    tls = safe_as<bool>(singleproxy["tls"]) ? "tls;" : "";
-                    path.clear();
-                    pluginopts_host.clear();
-                    pluginopts_mux.clear();
-                    singleproxy["ws-opts"]["path"] >>= path;
-                    singleproxy["ws-opts"]["headers"]["Host"] >>= pluginopts_host;
-                    if (pluginopts_host.empty())
-                        singleproxy["ws-opts"]["headers"]["host"] >>= pluginopts_host;
-                } else {
-                    // xhttp/grpc 等 xray 传输在目标内核的 ss 上无法表达，
-                    // 静默输出裸 TCP 节点必然连不上，跳过并留日志
-                    std::string ssnet = safe_as<std::string>(singleproxy["network"]);
-                    if (!ssnet.empty() && ssnet != "tcp") {
-                        writeLog(0, "Skipping SS node '" + ps + "': unsupported network '" + ssnet + "'",
-                                 LOG_LEVEL_WARNING);
-                        continue;
+                    singleproxy["alpn"] >>= alpnList;
+
+                    trojanConstruct(node, group, ps, server, port, password, net, host, path, fp, sni, alpnList, true, udp,
+                                    tfo, scv, tribool(), underlying_proxy);
+                    if (singleproxy["reality-opts"].IsDefined()) {
+                        singleproxy["reality-opts"]["public-key"] >>= pbk;
+                        singleproxy["reality-opts"]["short-id"] >>= sid;
+                        if (singleproxy["reality-opts"]["support-x25519mlkem768"].IsDefined())
+                            node.SupportX25519MLKEM768 =
+                                safe_as<std::string>(
+                                    singleproxy["reality-opts"]["support-x25519mlkem768"]) == "true";
+                        node.PublicKey = pbk;
+                        node.ShortId = sid;
                     }
-                    plugin.clear();
-                }
+                    break;
+                case "snell"_hash:
+                    group = SNELL_DEFAULT_GROUP;
+                    singleproxy["psk"] >> password;
+                    singleproxy["obfs-opts"]["mode"] >>= obfs;
+                    singleproxy["obfs-opts"]["host"] >>= host;
+                    singleproxy["version"] >>= aid;
 
-                switch (hash_(plugin)) {
-                    case "simple-obfs"_hash:
-                    case "obfs-local"_hash:
-                        pluginopts = "obfs=" + pluginopts_mode;
-                        pluginopts += pluginopts_host.empty() ? "" : ";obfs-host=" + pluginopts_host;
-                        break;
-                    case "v2ray-plugin"_hash:
-                        pluginopts = "mode=" + pluginopts_mode + ";" + tls;
-                        if (!pluginopts_host.empty())
-                            pluginopts += "host=" + pluginopts_host + ";";
-                        if (!path.empty())
-                            pluginopts += "path=" + path + ";";
-                        if (!pluginopts_mux.empty())
-                            pluginopts += "mux=" + pluginopts_mux + ";";
-                        break;
-                }
+                    snellConstruct(node, group, ps, server, port, password, obfs, host, to_int(aid, 0), udp, tfo, scv,
+                                   underlying_proxy);
+                    break;
+                case "wireguard"_hash:
+                    group = WG_DEFAULT_GROUP;
+                    singleproxy["public-key"] >>= public_key;
+                    singleproxy["private-key"] >>= private_key;
+                    singleproxy["dns"] >>= dns_server;
+                    singleproxy["mtu"] >>= mtu;
+                    singleproxy["preshared-key"] >>= password;
+                    singleproxy["ip"] >>= ip;
+                    singleproxy["ipv6"] >>= ipv6;
 
-            //support for go-shadowsocks2
-                if (cipher == "AEAD_CHACHA20_POLY1305")
-                    cipher = "chacha20-ietf-poly1305";
-                else if (strFind(cipher, "AEAD")) {
-                    cipher = replaceAllDistinct(replaceAllDistinct(cipher, "AEAD_", ""), "_", "-");
-                    std::transform(cipher.begin(), cipher.end(), cipher.begin(), ::tolower);
-                }
-
-                {
-                    // mihomo: udp-over-tcp(-version) 透传（Sub-Store 等会携带）
-                    tribool udp_over_tcp = safe_as<std::string>(singleproxy["udp-over-tcp"]);
-                    uint32_t uot_version = 0;
-                    if (singleproxy["udp-over-tcp-version"].IsDefined())
-                        uot_version = safe_as<uint32_t>(singleproxy["udp-over-tcp-version"]);
-                    ssConstruct(node, group, ps, server, port, password, cipher, plugin, pluginopts, udp, tfo, scv,
-                                tribool(), underlying_proxy, udp_over_tcp, uot_version);
-                }
-                break;
-            case "socks5"_hash:
-                group = SOCKS_DEFAULT_GROUP;
-
-                singleproxy["username"] >>= user;
-                singleproxy["password"] >>= password;
-
-                socksConstruct(node, group, ps, server, port, user, password, udp, tfo, scv,
-                               underlying_proxy);
-                // 丢掉 tls 会让账号密码改走明文
-                node.TLSSecure = safe_as<std::string>(singleproxy["tls"]) == "true";
-                break;
-            case "ssr"_hash:
-                group = SSR_DEFAULT_GROUP;
-
-                singleproxy["cipher"] >>= cipher;
-                if (cipher == "dummy") cipher = "none";
-                singleproxy["password"] >>= password;
-                singleproxy["protocol"] >>= protocol;
-                singleproxy["obfs"] >>= obfs;
-                if (singleproxy["protocol-param"].IsDefined())
-                    singleproxy["protocol-param"] >>= protoparam;
-                else
-                    singleproxy["protocolparam"] >>= protoparam;
-                if (singleproxy["obfs-param"].IsDefined())
-                    singleproxy["obfs-param"] >>= obfsparam;
-                else
-                    singleproxy["obfsparam"] >>= obfsparam;
-
-                ssrConstruct(node, group, ps, server, port, protocol, cipher, obfs, password, obfsparam, protoparam,
-                             udp, tfo, scv, underlying_proxy);
-                break;
-            case "http"_hash:
-                group = HTTP_DEFAULT_GROUP;
-
-                singleproxy["username"] >>= user;
-                singleproxy["password"] >>= password;
-                singleproxy["tls"] >>= tls;
-
-                httpConstruct(node, group, ps, server, port, user, password, tls == "true", tfo, scv, tribool(),
-                              underlying_proxy);
-                break;
-            case "trojan"_hash:
-                group = TROJAN_DEFAULT_GROUP;
-                singleproxy["password"] >>= password;
-                singleproxy["sni"] >>= host;
-                singleproxy["sni"] >>= sni;
-                // client-fingerprint 以配置为准，缺省留空（fp 变量默认值 chrome 仅用于 vless）
-                fp.clear();
-                singleproxy["client-fingerprint"] >>= fp;
-                singleproxy["network"] >>= net;
-                switch (hash_(net)) {
-                    case "grpc"_hash:
-                        singleproxy["grpc-opts"]["grpc-service-name"] >>= path;
-                        break;
-                    case "ws"_hash:
-                        singleproxy["ws-opts"]["path"] >>= path;
-                        // CDN 场景 ws Host 头可能与 SNI 不同；未定义时保留 sni 回退值
-                        if (singleproxy["ws-opts"]["headers"]["Host"].IsDefined())
-                            singleproxy["ws-opts"]["headers"]["Host"] >>= host;
-                        else if (singleproxy["ws-opts"]["headers"]["host"].IsDefined())
-                            singleproxy["ws-opts"]["headers"]["host"] >>= host;
-                        break;
-                    default:
-                        net = "tcp";
-                        path.clear();
-                        break;
-                }
-                singleproxy["alpn"] >>= alpnList;
-
-                trojanConstruct(node, group, ps, server, port, password, net, host, path, fp, sni, alpnList, true, udp,
-                                tfo, scv, tribool(), underlying_proxy);
-                if (singleproxy["reality-opts"].IsDefined()) {
-                    singleproxy["reality-opts"]["public-key"] >>= pbk;
-                    singleproxy["reality-opts"]["short-id"] >>= sid;
-                    if (singleproxy["reality-opts"]["support-x25519mlkem768"].IsDefined())
-                        node.SupportX25519MLKEM768 =
-                            safe_as<std::string>(
-                                singleproxy["reality-opts"]["support-x25519mlkem768"]) == "true";
-                    node.PublicKey = pbk;
-                    node.ShortId = sid;
-                }
-                break;
-            case "snell"_hash:
-                group = SNELL_DEFAULT_GROUP;
-                singleproxy["psk"] >> password;
-                singleproxy["obfs-opts"]["mode"] >>= obfs;
-                singleproxy["obfs-opts"]["host"] >>= host;
-                singleproxy["version"] >>= aid;
-
-                snellConstruct(node, group, ps, server, port, password, obfs, host, to_int(aid, 0), udp, tfo, scv,
-                               underlying_proxy);
-                break;
-            case "wireguard"_hash:
-                group = WG_DEFAULT_GROUP;
-                singleproxy["public-key"] >>= public_key;
-                singleproxy["private-key"] >>= private_key;
-                singleproxy["dns"] >>= dns_server;
-                singleproxy["mtu"] >>= mtu;
-                singleproxy["preshared-key"] >>= password;
-                singleproxy["ip"] >>= ip;
-                singleproxy["ipv6"] >>= ipv6;
-
-                wireguardConstruct(node, group, ps, server, port, ip, ipv6, private_key, public_key, password,
-                                   dns_server, mtu, "0", "", "", udp, underlying_proxy);
-                break;
-            case "vless"_hash:
-                group = XRAY_DEFAULT_GROUP;
-                singleproxy["uuid"] >>= id;
-                singleproxy["alterId"] >>= aid;
-                net = singleproxy["network"].IsDefined() ? safe_as<std::string>(singleproxy["network"]) : "tcp";
-                sni = singleproxy["sni"].IsDefined()
-                          ? safe_as<std::string>(singleproxy["sni"])
-                          : safe_as<std::string>(
-                              singleproxy["servername"]);
-                switch (hash_(net)) {
-                    case "tcp"_hash:
-                    case "http"_hash:
-                        singleproxy["http-opts"]["path"][0] >>= path;
-                        singleproxy["http-opts"]["headers"]["Host"][0] >>= host;
-                        edge.clear();
-                        break;
-                    case "ws"_hash:
-                        if (singleproxy["ws-opts"].IsDefined()) {
-                            path = singleproxy["ws-opts"]["path"].IsDefined()
-                                       ? safe_as<std::string>(
-                                           singleproxy["ws-opts"]["path"])
-                                       : "/";
-                            singleproxy["ws-opts"]["headers"]["Host"] >>= host;
-                            if (host.empty()) {
-                                singleproxy["ws-opts"]["headers"]["host"] >>= host;
+                    wireguardConstruct(node, group, ps, server, port, ip, ipv6, private_key, public_key, password,
+                                       dns_server, mtu, "0", "", "", udp, underlying_proxy);
+                    break;
+                case "vless"_hash:
+                    group = XRAY_DEFAULT_GROUP;
+                    singleproxy["uuid"] >>= id;
+                    singleproxy["alterId"] >>= aid;
+                    net = singleproxy["network"].IsDefined() ? safe_as<std::string>(singleproxy["network"]) : "tcp";
+                    sni = singleproxy["sni"].IsDefined()
+                              ? safe_as<std::string>(singleproxy["sni"])
+                              : safe_as<std::string>(
+                                  singleproxy["servername"]);
+                    switch (hash_(net)) {
+                        case "tcp"_hash:
+                        case "http"_hash:
+                            singleproxy["http-opts"]["path"][0] >>= path;
+                            singleproxy["http-opts"]["headers"]["Host"][0] >>= host;
+                            edge.clear();
+                            break;
+                        case "ws"_hash:
+                            if (singleproxy["ws-opts"].IsDefined()) {
+                                path = singleproxy["ws-opts"]["path"].IsDefined()
+                                           ? safe_as<std::string>(
+                                               singleproxy["ws-opts"]["path"])
+                                           : "/";
+                                singleproxy["ws-opts"]["headers"]["Host"] >>= host;
+                                if (host.empty()) {
+                                    singleproxy["ws-opts"]["headers"]["host"] >>= host;
+                                }
+                                singleproxy["ws-opts"]["headers"]["Edge"] >>= edge;
+                                if (singleproxy["ws-opts"]["v2ray-http-upgrade"].IsDefined()) {
+                                    v2ray_http_upgrade = safe_as<std::string>(singleproxy["ws-opts"]["v2ray-http-upgrade"]);
+                                }
+                            } else {
+                                path = singleproxy["ws-path"].IsDefined()
+                                           ? safe_as<std::string>(singleproxy["ws-path"])
+                                           : "/";
+                                singleproxy["ws-headers"]["Host"] >>= host;
+                                singleproxy["ws-headers"]["Edge"] >>= edge;
                             }
-                            singleproxy["ws-opts"]["headers"]["Edge"] >>= edge;
-                            if (singleproxy["ws-opts"]["v2ray-http-upgrade"].IsDefined()) {
-                                v2ray_http_upgrade = safe_as<std::string>(singleproxy["ws-opts"]["v2ray-http-upgrade"]);
-                            }
-                        } else {
-                            path = singleproxy["ws-path"].IsDefined()
-                                       ? safe_as<std::string>(singleproxy["ws-path"])
-                                       : "/";
-                            singleproxy["ws-headers"]["Host"] >>= host;
-                            singleproxy["ws-headers"]["Edge"] >>= edge;
-                        }
 
-                        break;
-                    case "h2"_hash:
-                        singleproxy["h2-opts"]["path"] >>= path;
-                        singleproxy["h2-opts"]["host"][0] >>= host;
-                        edge.clear();
-                        break;
-                    case "grpc"_hash:
-                        singleproxy["servername"] >>= host;
-                        singleproxy["grpc-opts"]["grpc-service-name"] >>= path;
-                        singleproxy["grpc-opts"]["grpc-mode"] >>= mode;
-                        if (singleproxy["grpc-opts"]["max-connections"].IsDefined())
-                            grpc_max_connections = safe_as<uint32_t>(singleproxy["grpc-opts"]["max-connections"]);
-                        if (singleproxy["grpc-opts"]["min-streams"].IsDefined())
-                            grpc_min_streams = safe_as<uint32_t>(singleproxy["grpc-opts"]["min-streams"]);
-                        if (singleproxy["grpc-opts"]["max-streams"].IsDefined())
-                            grpc_max_streams = safe_as<uint32_t>(singleproxy["grpc-opts"]["max-streams"]);
-                        edge.clear();
-                        break;
-                    case "xhttp"_hash:
-                        singleproxy["xhttp-opts"]["host"] >>= host;
-                        singleproxy["xhttp-opts"]["path"] >>= path;
-                        singleproxy["xhttp-opts"]["mode"] >>= xhttp_mode;
-                        if (singleproxy["xhttp-opts"]["headers"].IsDefined() &&
-                            singleproxy["xhttp-opts"]["headers"].IsMap()) {
-                            rapidjson::Document hdrsDoc;
-                            hdrsDoc.SetObject();
-                            auto &ha = hdrsDoc.GetAllocator();
-                            for (const auto &kv : singleproxy["xhttp-opts"]["headers"]) {
-                                std::string k = kv.first.as<std::string>();
-                                std::string v = kv.second.as<std::string>();
-                                hdrsDoc.AddMember(rapidjson::Value(k.c_str(), ha),
-                                                  rapidjson::Value(v.c_str(), ha), ha);
+                            break;
+                        case "h2"_hash:
+                            singleproxy["h2-opts"]["path"] >>= path;
+                            singleproxy["h2-opts"]["host"][0] >>= host;
+                            edge.clear();
+                            break;
+                        case "grpc"_hash:
+                            singleproxy["servername"] >>= host;
+                            singleproxy["grpc-opts"]["grpc-service-name"] >>= path;
+                            singleproxy["grpc-opts"]["grpc-mode"] >>= mode;
+                            if (singleproxy["grpc-opts"]["max-connections"].IsDefined())
+                                grpc_max_connections = safe_as<uint32_t>(singleproxy["grpc-opts"]["max-connections"]);
+                            if (singleproxy["grpc-opts"]["min-streams"].IsDefined())
+                                grpc_min_streams = safe_as<uint32_t>(singleproxy["grpc-opts"]["min-streams"]);
+                            if (singleproxy["grpc-opts"]["max-streams"].IsDefined())
+                                grpc_max_streams = safe_as<uint32_t>(singleproxy["grpc-opts"]["max-streams"]);
+                            edge.clear();
+                            break;
+                        case "xhttp"_hash:
+                            singleproxy["xhttp-opts"]["host"] >>= host;
+                            singleproxy["xhttp-opts"]["path"] >>= path;
+                            singleproxy["xhttp-opts"]["mode"] >>= xhttp_mode;
+                            if (singleproxy["xhttp-opts"]["headers"].IsDefined() &&
+                                singleproxy["xhttp-opts"]["headers"].IsMap()) {
+                                rapidjson::Document hdrsDoc;
+                                hdrsDoc.SetObject();
+                                auto &ha = hdrsDoc.GetAllocator();
+                                for (const auto &kv : singleproxy["xhttp-opts"]["headers"]) {
+                                    std::string k = kv.first.as<std::string>();
+                                    std::string v = kv.second.as<std::string>();
+                                    hdrsDoc.AddMember(rapidjson::Value(k.c_str(), ha),
+                                                      rapidjson::Value(v.c_str(), ha), ha);
+                                }
+                                rapidjson::StringBuffer hbuf;
+                                rapidjson::Writer<rapidjson::StringBuffer> hw(hbuf);
+                                hdrsDoc.Accept(hw);
+                                xhttp_headers_json = hbuf.GetString();
                             }
-                            rapidjson::StringBuffer hbuf;
-                            rapidjson::Writer<rapidjson::StringBuffer> hw(hbuf);
-                            hdrsDoc.Accept(hw);
-                            xhttp_headers_json = hbuf.GetString();
-                        }
-                        if (singleproxy["xhttp-opts"]["no-grpc-header"].IsDefined())
-                            xhttp_no_grpc_header = safe_as<std::string>(
-                                singleproxy["xhttp-opts"]["no-grpc-header"]) == "true";
-                        singleproxy["xhttp-opts"]["x-padding-bytes"] >>= xhttp_padding_bytes;
-                        if (singleproxy["xhttp-opts"]["sc-max-each-post-bytes"].IsDefined())
-                            xhttp_sc_max_post = safe_as<std::string>(
-                                singleproxy["xhttp-opts"]["sc-max-each-post-bytes"]);
-                        if (singleproxy["xhttp-opts"]["reuse-settings"].IsDefined() &&
-                            singleproxy["xhttp-opts"]["reuse-settings"].IsMap()) {
-                            rapidjson::Document rsDoc;
-                            rsDoc.SetObject();
-                            auto &ra = rsDoc.GetAllocator();
-                            const auto &rs = singleproxy["xhttp-opts"]["reuse-settings"];
-                            const char *reuseKeys[] = {"max-connections", "max-concurrency",
-                                                       "c-max-reuse-times", "h-max-request-times",
-                                                       "h-max-reusable-secs", "h-keep-alive-period"};
-                            for (const char *k : reuseKeys) {
-                                std::string val;
-                                rs[k] >>= val;
-                                if (!val.empty())
-                                    rsDoc.AddMember(rapidjson::Value(k, ra),
-                                                    rapidjson::Value(val.c_str(), ra), ra);
+                            if (singleproxy["xhttp-opts"]["no-grpc-header"].IsDefined())
+                                xhttp_no_grpc_header = safe_as<std::string>(
+                                    singleproxy["xhttp-opts"]["no-grpc-header"]) == "true";
+                            singleproxy["xhttp-opts"]["x-padding-bytes"] >>= xhttp_padding_bytes;
+                            if (singleproxy["xhttp-opts"]["sc-max-each-post-bytes"].IsDefined())
+                                xhttp_sc_max_post = safe_as<std::string>(
+                                    singleproxy["xhttp-opts"]["sc-max-each-post-bytes"]);
+                            if (singleproxy["xhttp-opts"]["reuse-settings"].IsDefined() &&
+                                singleproxy["xhttp-opts"]["reuse-settings"].IsMap()) {
+                                rapidjson::Document rsDoc;
+                                rsDoc.SetObject();
+                                auto &ra = rsDoc.GetAllocator();
+                                const auto &rs = singleproxy["xhttp-opts"]["reuse-settings"];
+                                const char *reuseKeys[] = {"max-connections", "max-concurrency",
+                                                           "c-max-reuse-times", "h-max-request-times",
+                                                           "h-max-reusable-secs", "h-keep-alive-period"};
+                                for (const char *k : reuseKeys) {
+                                    std::string val;
+                                    rs[k] >>= val;
+                                    if (!val.empty())
+                                        rsDoc.AddMember(rapidjson::Value(k, ra),
+                                                        rapidjson::Value(val.c_str(), ra), ra);
+                                }
+                                if (!rsDoc.ObjectEmpty()) {
+                                    rapidjson::StringBuffer rbuf;
+                                    rapidjson::Writer<rapidjson::StringBuffer> rw(rbuf);
+                                    rsDoc.Accept(rw);
+                                    xhttp_reuse_json = rbuf.GetString();
+                                }
                             }
-                            if (!rsDoc.ObjectEmpty()) {
-                                rapidjson::StringBuffer rbuf;
-                                rapidjson::Writer<rapidjson::StringBuffer> rw(rbuf);
-                                rsDoc.Accept(rw);
-                                xhttp_reuse_json = rbuf.GetString();
+                            if (singleproxy["xhttp-opts"]["download-settings"].IsDefined())
+                                xhttp_clash_download = clashDownloadToMihomoJson(
+                                    singleproxy["xhttp-opts"]["download-settings"]);
+                            {
+                                // 文档其余标量字段原样透传，键名与 mihomo 文档逐一对应
+                                rapidjson::Document xoDoc;
+                                xoDoc.SetObject();
+                                auto &xa = xoDoc.GetAllocator();
+                                if (singleproxy["xhttp-opts"]["x-padding-obfs-mode"].IsDefined())
+                                    xoDoc.AddMember("x-padding-obfs-mode",
+                                                    safe_as<std::string>(
+                                                        singleproxy["xhttp-opts"]["x-padding-obfs-mode"]) == "true",
+                                                    xa);
+                                static const char *docScalarKeys[] = {
+                                    "x-padding-key", "x-padding-header", "x-padding-placement",
+                                    "x-padding-method", "uplink-http-method", "session-placement",
+                                    "session-key", "session-table", "session-length",
+                                    "seq-placement", "seq-key", "uplink-data-placement",
+                                    "uplink-data-key", "uplink-chunk-size", "sc-min-posts-interval-ms"};
+                                for (const char *k : docScalarKeys) {
+                                    std::string val;
+                                    singleproxy["xhttp-opts"][k] >>= val;
+                                    if (!val.empty())
+                                        xoDoc.AddMember(rapidjson::Value(k, xa),
+                                                        rapidjson::Value(val.c_str(), xa), xa);
+                                }
+                                if (!xoDoc.ObjectEmpty()) {
+                                    rapidjson::StringBuffer xbuf;
+                                    rapidjson::Writer<rapidjson::StringBuffer> xw(xbuf);
+                                    xoDoc.Accept(xw);
+                                    xhttp_clash_opts = xbuf.GetString();
+                                }
                             }
-                        }
-                        if (singleproxy["xhttp-opts"]["download-settings"].IsDefined())
-                            xhttp_clash_download = clashDownloadToMihomoJson(
-                                singleproxy["xhttp-opts"]["download-settings"]);
-                        {
-                            // 文档其余标量字段原样透传，键名与 mihomo 文档逐一对应
-                            rapidjson::Document xoDoc;
-                            xoDoc.SetObject();
-                            auto &xa = xoDoc.GetAllocator();
-                            if (singleproxy["xhttp-opts"]["x-padding-obfs-mode"].IsDefined())
-                                xoDoc.AddMember("x-padding-obfs-mode",
-                                                safe_as<std::string>(
-                                                    singleproxy["xhttp-opts"]["x-padding-obfs-mode"]) == "true",
-                                                xa);
-                            static const char *docScalarKeys[] = {
-                                "x-padding-key", "x-padding-header", "x-padding-placement",
-                                "x-padding-method", "uplink-http-method", "session-placement",
-                                "session-key", "session-table", "session-length",
-                                "seq-placement", "seq-key", "uplink-data-placement",
-                                "uplink-data-key", "uplink-chunk-size", "sc-min-posts-interval-ms"};
-                            for (const char *k : docScalarKeys) {
-                                std::string val;
-                                singleproxy["xhttp-opts"][k] >>= val;
-                                if (!val.empty())
-                                    xoDoc.AddMember(rapidjson::Value(k, xa),
-                                                    rapidjson::Value(val.c_str(), xa), xa);
-                            }
-                            if (!xoDoc.ObjectEmpty()) {
-                                rapidjson::StringBuffer xbuf;
-                                rapidjson::Writer<rapidjson::StringBuffer> xw(xbuf);
-                                xoDoc.Accept(xw);
-                                xhttp_clash_opts = xbuf.GetString();
-                            }
-                        }
-                        edge.clear();
-                        break;
-                    default:
-                        // 未知 network 回退 tcp，不丢节点（理由同链接解析）
-                        net = "tcp";
-                        break;
-                }
-
-                tls = safe_as<std::string>(singleproxy["tls"]) == "true" ? "tls" : "";
-                if (singleproxy["reality-opts"].IsDefined()) {
-                    singleproxy["reality-opts"]["public-key"] >>= pbk;
-                    singleproxy["reality-opts"]["short-id"] >>= sid;
-                    if (singleproxy["reality-opts"]["support-x25519mlkem768"].IsDefined())
-                        node.SupportX25519MLKEM768 =
-                            safe_as<std::string>(
-                                singleproxy["reality-opts"]["support-x25519mlkem768"]) == "true";
-                    tls = "reality";
-                }
-                singleproxy["flow"] >>= flow;
-                singleproxy["client-fingerprint"] >>= fp;
-                singleproxy["alpn"] >>= alpnList;
-                singleproxy["packet-encoding"] >>= packet_encoding;
-                singleproxy["encryption"] >>= encryption;
-                {
-                    // 新增 mihomo 参数读取
-                    std::string ip_version;
-                    tribool xudp_flag, packet_addr_flag;
-                    tribool ech_enable_flag, v2ray_http_upgrade_fast_open_flag;
-                    std::string ech_config, ws_early_data_header_name;
-                    uint32_t ws_max_early_data = 0;
-
-                    singleproxy["ip-version"] >>= ip_version;
-                    if (singleproxy["xudp"].IsDefined()) {
-                        xudp_flag = safe_as<std::string>(singleproxy["xudp"]) == "true";
-                    }
-                    if (singleproxy["packet-addr"].IsDefined()) {
-                        packet_addr_flag = safe_as<std::string>(singleproxy["packet-addr"]) == "true";
-                    }
-                    // 顶层 ech/ech-config 是早期误写的键，保留读取以兼容旧输出
-                    if (singleproxy["ech"].IsDefined()) {
-                        ech_enable_flag = safe_as<std::string>(singleproxy["ech"]) == "true";
-                    }
-                    singleproxy["ech-config"] >>= ech_config;
-                    // mihomo 正式键：ech-opts{enable,config}，优先于旧键
-                    if (singleproxy["ech-opts"].IsDefined() && singleproxy["ech-opts"].IsMap()) {
-                        if (singleproxy["ech-opts"]["enable"].IsDefined())
-                            ech_enable_flag = safe_as<std::string>(singleproxy["ech-opts"]["enable"]) == "true";
-                        singleproxy["ech-opts"]["config"] >>= ech_config;
-                    }
-                    if (singleproxy["ws-opts"].IsDefined()) {
-                        if (singleproxy["ws-opts"]["max-early-data"].IsDefined()) {
-                            ws_max_early_data = safe_as<uint32_t>(singleproxy["ws-opts"]["max-early-data"]);
-                        }
-                        singleproxy["ws-opts"]["early-data-header-name"] >>= ws_early_data_header_name;
-                        if (singleproxy["ws-opts"]["v2ray-http-upgrade-fast-open"].IsDefined()) {
-                            v2ray_http_upgrade_fast_open_flag = safe_as<std::string>(singleproxy["ws-opts"]["v2ray-http-upgrade-fast-open"]) == "true";
-                        }
+                            edge.clear();
+                            break;
+                        default:
+                            // 未知 network 回退 tcp，不丢节点（理由同链接解析）
+                            net = "tcp";
+                            break;
                     }
 
-                    bool vless_udp;
-                    singleproxy["udp"] >> vless_udp;
-                    vlessConstruct(node, XRAY_DEFAULT_GROUP, ps, server, port, type, id, aid, net, "auto", flow, mode, path,
-                                   host, "", tls, pbk, sid, fp, sni, alpnList, packet_encoding, udp, tribool(), tribool(),
-                                   tribool(), underlying_proxy, v2ray_http_upgrade, encryption, ip_version, xudp_flag,
-                                   packet_addr_flag,
-                                   ech_enable_flag, ech_config, ws_max_early_data, ws_early_data_header_name,
-                                   v2ray_http_upgrade_fast_open_flag);
+                    tls = safe_as<std::string>(singleproxy["tls"]) == "true" ? "tls" : "";
+                    if (singleproxy["reality-opts"].IsDefined()) {
+                        singleproxy["reality-opts"]["public-key"] >>= pbk;
+                        singleproxy["reality-opts"]["short-id"] >>= sid;
+                        if (singleproxy["reality-opts"]["support-x25519mlkem768"].IsDefined())
+                            node.SupportX25519MLKEM768 =
+                                safe_as<std::string>(
+                                    singleproxy["reality-opts"]["support-x25519mlkem768"]) == "true";
+                        tls = "reality";
+                    }
+                    singleproxy["flow"] >>= flow;
+                    singleproxy["client-fingerprint"] >>= fp;
+                    singleproxy["alpn"] >>= alpnList;
+                    singleproxy["packet-encoding"] >>= packet_encoding;
+                    singleproxy["encryption"] >>= encryption;
                     {
-                        // TLS 伪装层选项透传（与传输层无关，所有 vless 节点适用）
-                        rapidjson::Document td;
-                        td.SetObject();
-                        addMihomoTlsOpts(singleproxy, td, td.GetAllocator());
-                        if (!td.ObjectEmpty()) {
-                            rapidjson::StringBuffer tbuf;
-                            rapidjson::Writer<rapidjson::StringBuffer> tw(tbuf);
-                            td.Accept(tw);
-                            node.MihomoTlsOpts = tbuf.GetString();
+                        // 新增 mihomo 参数读取
+                        std::string ip_version;
+                        tribool xudp_flag, packet_addr_flag;
+                        tribool ech_enable_flag, v2ray_http_upgrade_fast_open_flag;
+                        std::string ech_config, ws_early_data_header_name;
+                        uint32_t ws_max_early_data = 0;
+
+                        singleproxy["ip-version"] >>= ip_version;
+                        if (singleproxy["xudp"].IsDefined()) {
+                            xudp_flag = safe_as<std::string>(singleproxy["xudp"]) == "true";
+                        }
+                        if (singleproxy["packet-addr"].IsDefined()) {
+                            packet_addr_flag = safe_as<std::string>(singleproxy["packet-addr"]) == "true";
+                        }
+                        // 顶层 ech/ech-config 是早期误写的键，保留读取以兼容旧输出
+                        if (singleproxy["ech"].IsDefined()) {
+                            ech_enable_flag = safe_as<std::string>(singleproxy["ech"]) == "true";
+                        }
+                        singleproxy["ech-config"] >>= ech_config;
+                        // mihomo 正式键：ech-opts{enable,config}，优先于旧键
+                        if (singleproxy["ech-opts"].IsDefined() && singleproxy["ech-opts"].IsMap()) {
+                            if (singleproxy["ech-opts"]["enable"].IsDefined())
+                                ech_enable_flag = safe_as<std::string>(singleproxy["ech-opts"]["enable"]) == "true";
+                            singleproxy["ech-opts"]["config"] >>= ech_config;
+                        }
+                        if (singleproxy["ws-opts"].IsDefined()) {
+                            if (singleproxy["ws-opts"]["max-early-data"].IsDefined()) {
+                                ws_max_early_data = safe_as<uint32_t>(singleproxy["ws-opts"]["max-early-data"]);
+                            }
+                            singleproxy["ws-opts"]["early-data-header-name"] >>= ws_early_data_header_name;
+                            if (singleproxy["ws-opts"]["v2ray-http-upgrade-fast-open"].IsDefined()) {
+                                v2ray_http_upgrade_fast_open_flag = safe_as<std::string>(singleproxy["ws-opts"]["v2ray-http-upgrade-fast-open"]) == "true";
+                            }
+                        }
+
+                        bool vless_udp;
+                        singleproxy["udp"] >> vless_udp;
+                        vlessConstruct(node, XRAY_DEFAULT_GROUP, ps, server, port, type, id, aid, net, "auto", flow, mode, path,
+                                       host, "", tls, pbk, sid, fp, sni, alpnList, packet_encoding, udp, tribool(), tribool(),
+                                       tribool(), underlying_proxy, v2ray_http_upgrade, encryption, ip_version, xudp_flag,
+                                       packet_addr_flag,
+                                       ech_enable_flag, ech_config, ws_max_early_data, ws_early_data_header_name,
+                                       v2ray_http_upgrade_fast_open_flag);
+                        {
+                            // TLS 伪装层选项透传（与传输层无关，所有 vless 节点适用）
+                            rapidjson::Document td;
+                            td.SetObject();
+                            addMihomoTlsOpts(singleproxy, td, td.GetAllocator());
+                            if (!td.ObjectEmpty()) {
+                                rapidjson::StringBuffer tbuf;
+                                rapidjson::Writer<rapidjson::StringBuffer> tw(tbuf);
+                                td.Accept(tw);
+                                node.MihomoTlsOpts = tbuf.GetString();
+                            }
+                        }
+                        if (net == "xhttp") {
+                            // 此处 extra 与 downloadSettings 均为空，不会失败
+                            (void) assignXhttpFields(node, xhttp_mode, "", "");
+                            node.XhttpHeaders = xhttp_headers_json;
+                            if (!xhttp_no_grpc_header.is_undef())
+                                node.XhttpNoGrpcHeader = xhttp_no_grpc_header;
+                            node.XhttpPaddingBytes = xhttp_padding_bytes;
+                            node.XhttpScMaxEachPostBytes = xhttp_sc_max_post;
+                            node.XhttpReuseSettings = xhttp_reuse_json;
+                            node.XhttpClashOpts = xhttp_clash_opts;
+                            if (!xhttp_clash_download.empty())
+                                node.XhttpDownload = xhttp_clash_download;
+                        }
+                        if (net == "grpc") {
+                            node.GRPCMaxConnections = grpc_max_connections;
+                            node.GRPCMinStreams = grpc_min_streams;
+                            node.GRPCMaxStreams = grpc_max_streams;
                         }
                     }
-                    if (net == "xhttp") {
-                        // 此处 extra 与 downloadSettings 均为空，不会失败
-                        (void) assignXhttpFields(node, xhttp_mode, "", "");
-                        node.XhttpHeaders = xhttp_headers_json;
-                        if (!xhttp_no_grpc_header.is_undef())
-                            node.XhttpNoGrpcHeader = xhttp_no_grpc_header;
-                        node.XhttpPaddingBytes = xhttp_padding_bytes;
-                        node.XhttpScMaxEachPostBytes = xhttp_sc_max_post;
-                        node.XhttpReuseSettings = xhttp_reuse_json;
-                        node.XhttpClashOpts = xhttp_clash_opts;
-                        if (!xhttp_clash_download.empty())
-                            node.XhttpDownload = xhttp_clash_download;
-                    }
-                    if (net == "grpc") {
-                        node.GRPCMaxConnections = grpc_max_connections;
-                        node.GRPCMinStreams = grpc_min_streams;
-                        node.GRPCMaxStreams = grpc_max_streams;
-                    }
-                }
-                break;
-            case "hysteria"_hash:
-                group = HYSTERIA_DEFAULT_GROUP;
-                singleproxy["auth_str"] >> auth;
-                if (auth.empty()) {
-                    singleproxy["auth-str"] >> auth;
+                    break;
+                case "hysteria"_hash:
+                    group = HYSTERIA_DEFAULT_GROUP;
+                    singleproxy["auth_str"] >> auth;
                     if (auth.empty()) {
-                        singleproxy["password"] >> auth;
-                    }
-                }
-                singleproxy["up"] >> up;
-                singleproxy["down"] >> down;
-                singleproxy["obfs"] >> obfsParam;
-                singleproxy["protocol"] >> type;
-                singleproxy["sni"] >> host;
-                singleproxy["alpn"][0] >> alpn;
-                singleproxy["alpn"] >> alpnList;
-                // 原实现误把 protocol 字段读进 insecure；导出侧以 "1" 为真值
-                insecure = safe_as<bool>(singleproxy["insecure"]) ? "1" : "";
-                singleproxy["ports"] >> ports;
-                sni = host;
-                {
-                    // 新增 mihomo 参数读取
-                    std::string fingerprint_val, ca_val, ca_str_val;
-                    uint32_t recv_window_conn_val = 0, recv_window_val = 0;
-                    std::string hop_interval_val;
-                    tribool disable_mtu_discovery_flag, fast_open_flag;
-
-                    singleproxy["fingerprint"] >>= fingerprint_val;
-                    singleproxy["ca"] >>= ca_val;
-                    singleproxy["ca-str"] >>= ca_str_val;
-                    if (singleproxy["recv-window-conn"].IsDefined()) {
-                        recv_window_conn_val = safe_as<uint32_t>(singleproxy["recv-window-conn"]);
-                    }
-                    if (singleproxy["recv-window"].IsDefined()) {
-                        recv_window_val = safe_as<uint32_t>(singleproxy["recv-window"]);
-                    }
-                    if (singleproxy["disable-mtu-discovery"].IsDefined()) {
-                        disable_mtu_discovery_flag = safe_as<std::string>(singleproxy["disable-mtu-discovery"]) == "true";
-                    }
-                    // mihomo 的 hop-interval 是字符串，可写范围 "20-40"，按整数读会抛异常
-                    singleproxy["hop-interval"] >>= hop_interval_val;
-                    if (singleproxy["fast-open"].IsDefined()) {
-                        fast_open_flag = safe_as<std::string>(singleproxy["fast-open"]) == "true";
-                    }
-
-                    hysteriaConstruct(node, group, ps, server, port, type, auth, "", host, up, down, alpn, obfsParam,
-                                      insecure, ports, sni, udp, tfo, scv, tribool(), underlying_proxy,
-                                      fingerprint_val, ca_val, ca_str_val, recv_window_conn_val, recv_window_val,
-                                      disable_mtu_discovery_flag, hop_interval_val, fast_open_flag);
-                }
-                break;
-            case "hysteria2"_hash:
-                group = HYSTERIA2_DEFAULT_GROUP;
-                singleproxy["password"] >>= password;
-                if (password.empty())
-                    singleproxy["auth"] >>= password;
-                if (singleproxy["up"].IsDefined() && !singleproxy["up"].IsNull()) {
-                    singleproxy["up"] >>= up;
-                    if (up.empty()) {
-                        try {
-                            up = singleproxy["up"].as<std::string>();
-                        } catch (const YAML::BadConversion& e) {
+                        singleproxy["auth-str"] >> auth;
+                        if (auth.empty()) {
+                            singleproxy["password"] >> auth;
                         }
                     }
-                }
-                if (singleproxy["down"].IsDefined() && !singleproxy["down"].IsNull()) {
-                    singleproxy["down"] >>= down;
-                    if (down.empty()) {
-                        try {
-                            down = singleproxy["down"].as<std::string>();
-                        } catch (const YAML::BadConversion& e) {
+                    singleproxy["up"] >> up;
+                    singleproxy["down"] >> down;
+                    singleproxy["obfs"] >> obfsParam;
+                    singleproxy["protocol"] >> type;
+                    singleproxy["sni"] >> host;
+                    singleproxy["alpn"][0] >> alpn;
+                    singleproxy["alpn"] >> alpnList;
+                    // 原实现误把 protocol 字段读进 insecure；导出侧以 "1" 为真值
+                    insecure = safe_as<bool>(singleproxy["insecure"]) ? "1" : "";
+                    singleproxy["ports"] >> ports;
+                    sni = host;
+                    {
+                        // 新增 mihomo 参数读取
+                        std::string fingerprint_val, ca_val, ca_str_val;
+                        uint32_t recv_window_conn_val = 0, recv_window_val = 0;
+                        std::string hop_interval_val;
+                        tribool disable_mtu_discovery_flag, fast_open_flag;
+
+                        singleproxy["fingerprint"] >>= fingerprint_val;
+                        singleproxy["ca"] >>= ca_val;
+                        singleproxy["ca-str"] >>= ca_str_val;
+                        if (singleproxy["recv-window-conn"].IsDefined()) {
+                            recv_window_conn_val = safe_as<uint32_t>(singleproxy["recv-window-conn"]);
+                        }
+                        if (singleproxy["recv-window"].IsDefined()) {
+                            recv_window_val = safe_as<uint32_t>(singleproxy["recv-window"]);
+                        }
+                        if (singleproxy["disable-mtu-discovery"].IsDefined()) {
+                            disable_mtu_discovery_flag = safe_as<std::string>(singleproxy["disable-mtu-discovery"]) == "true";
+                        }
+                        // mihomo 的 hop-interval 是字符串，可写范围 "20-40"，按整数读会抛异常
+                        singleproxy["hop-interval"] >>= hop_interval_val;
+                        if (singleproxy["fast-open"].IsDefined()) {
+                            fast_open_flag = safe_as<std::string>(singleproxy["fast-open"]) == "true";
+                        }
+
+                        hysteriaConstruct(node, group, ps, server, port, type, auth, "", host, up, down, alpn, obfsParam,
+                                          insecure, ports, sni, udp, tfo, scv, tribool(), underlying_proxy,
+                                          fingerprint_val, ca_val, ca_str_val, recv_window_conn_val, recv_window_val,
+                                          disable_mtu_discovery_flag, hop_interval_val, fast_open_flag);
+                    }
+                    break;
+                case "hysteria2"_hash:
+                    group = HYSTERIA2_DEFAULT_GROUP;
+                    singleproxy["password"] >>= password;
+                    if (password.empty())
+                        singleproxy["auth"] >>= password;
+                    if (singleproxy["up"].IsDefined() && !singleproxy["up"].IsNull()) {
+                        singleproxy["up"] >>= up;
+                        if (up.empty()) {
+                            try {
+                                up = singleproxy["up"].as<std::string>();
+                            } catch (const YAML::BadConversion& e) {
+                            }
                         }
                     }
-                }
-                singleproxy["obfs"] >>= obfsParam;
-                singleproxy["obfs-password"] >>= obfsPassword;
-                singleproxy["sni"] >>= host;
-                singleproxy["alpn"][0] >>= alpn;
-                singleproxy["ports"] >> ports;
-                sni = host;
-                {
-                    // 新增 mihomo 参数读取
-                    std::string mport_val, fingerprint_val, ca_val, ca_str_val;
-                    uint32_t cwnd_val = 0;
-                    std::string hop_interval_val;
-                    uint64_t init_stream_recv_window = 0, max_stream_recv_window = 0;
-                    uint64_t init_conn_recv_window = 0, max_conn_recv_window = 0;
-
-                    singleproxy["mport"] >>= mport_val;
-                    singleproxy["fingerprint"] >>= fingerprint_val;
-                    singleproxy["ca"] >>= ca_val;
-                    singleproxy["ca-str"] >>= ca_str_val;
-                    if (singleproxy["cwnd"].IsDefined()) {
-                        cwnd_val = safe_as<uint32_t>(singleproxy["cwnd"]);
+                    if (singleproxy["down"].IsDefined() && !singleproxy["down"].IsNull()) {
+                        singleproxy["down"] >>= down;
+                        if (down.empty()) {
+                            try {
+                                down = singleproxy["down"].as<std::string>();
+                            } catch (const YAML::BadConversion& e) {
+                            }
+                        }
                     }
-                    singleproxy["hop-interval"] >>= hop_interval_val;
-                    if (singleproxy["initial-stream-receive-window"].IsDefined()) {
-                        init_stream_recv_window = safe_as<uint64_t>(singleproxy["initial-stream-receive-window"]);
-                    }
-                    if (singleproxy["max-stream-receive-window"].IsDefined()) {
-                        max_stream_recv_window = safe_as<uint64_t>(singleproxy["max-stream-receive-window"]);
-                    }
-                    if (singleproxy["initial-connection-receive-window"].IsDefined()) {
-                        init_conn_recv_window = safe_as<uint64_t>(singleproxy["initial-connection-receive-window"]);
-                    }
-                    if (singleproxy["max-connection-receive-window"].IsDefined()) {
-                        max_conn_recv_window = safe_as<uint64_t>(singleproxy["max-connection-receive-window"]);
-                    }
-
-                    hysteria2Construct(node, group, ps, server, port, password, host, up, down, alpn, obfsParam,
-                                       obfsPassword, sni, public_key, ports, udp, tfo, scv, underlying_proxy,
-                                       mport_val, fingerprint_val, ca_val, ca_str_val, cwnd_val, hop_interval_val,
-                                       init_stream_recv_window, max_stream_recv_window,
-                                       init_conn_recv_window, max_conn_recv_window);
-                }
-                break;
-            case "tuic"_hash:
-                group = TUIC_DEFAULT_GROUP;
-                uint16_t request_timeout;
-                singleproxy["password"] >>= password;
-                singleproxy["uuid"] >>= id;
-                singleproxy["congestion-controller"] >>= congestion_control;
-                singleproxy["udp-relay-mode"] >>= udp_relay_mode;
-                singleproxy["sni"] >>= sni;
-                if (!singleproxy["alpn"].IsNull()) {
+                    singleproxy["obfs"] >>= obfsParam;
+                    singleproxy["obfs-password"] >>= obfsPassword;
+                    singleproxy["sni"] >>= host;
                     singleproxy["alpn"][0] >>= alpn;
-                }
-                singleproxy["disable-sni"] >>= disableSni;
-                singleproxy["reduce-rtt"] >>= reduceRtt;
-                singleproxy["token"] >>= token;
-                singleproxy["request-timeout"] >>= request_timeout;
-                tuicConstruct(node, TUIC_DEFAULT_GROUP, ps, server, port, password, congestion_control, alpn, sni, id,
-                              udp_relay_mode, token,
-                              tribool(),
-                              tribool(), scv, reduceRtt, disableSni, request_timeout, underlying_proxy);
+                    singleproxy["ports"] >> ports;
+                    sni = host;
+                    {
+                        // 新增 mihomo 参数读取
+                        std::string mport_val, fingerprint_val, ca_val, ca_str_val;
+                        uint32_t cwnd_val = 0;
+                        std::string hop_interval_val;
+                        uint64_t init_stream_recv_window = 0, max_stream_recv_window = 0;
+                        uint64_t init_conn_recv_window = 0, max_conn_recv_window = 0;
 
-                break;
-            case "anytls"_hash: {
-                group = ANYTLS_DEFAULT_GROUP;
-                singleproxy["password"] >>= password;
-                singleproxy["sni"] >>= sni;
+                        singleproxy["mport"] >>= mport_val;
+                        singleproxy["fingerprint"] >>= fingerprint_val;
+                        singleproxy["ca"] >>= ca_val;
+                        singleproxy["ca-str"] >>= ca_str_val;
+                        if (singleproxy["cwnd"].IsDefined()) {
+                            cwnd_val = safe_as<uint32_t>(singleproxy["cwnd"]);
+                        }
+                        singleproxy["hop-interval"] >>= hop_interval_val;
+                        if (singleproxy["initial-stream-receive-window"].IsDefined()) {
+                            init_stream_recv_window = safe_as<uint64_t>(singleproxy["initial-stream-receive-window"]);
+                        }
+                        if (singleproxy["max-stream-receive-window"].IsDefined()) {
+                            max_stream_recv_window = safe_as<uint64_t>(singleproxy["max-stream-receive-window"]);
+                        }
+                        if (singleproxy["initial-connection-receive-window"].IsDefined()) {
+                            init_conn_recv_window = safe_as<uint64_t>(singleproxy["initial-connection-receive-window"]);
+                        }
+                        if (singleproxy["max-connection-receive-window"].IsDefined()) {
+                            max_conn_recv_window = safe_as<uint64_t>(singleproxy["max-connection-receive-window"]);
+                        }
 
-                // 遍历全部 alpn 元素，原实现只取前两个会截断
-                if (!singleproxy["alpn"].IsNull()) {
-                    for (std::size_t ai = 0; ai < singleproxy["alpn"].size(); ai++) {
-                        if (!singleproxy["alpn"][ai].IsNull()) {
-                            std::string a;
-                            singleproxy["alpn"][ai] >>= a;
-                            alpns.push_back(a);
+                        hysteria2Construct(node, group, ps, server, port, password, host, up, down, alpn, obfsParam,
+                                           obfsPassword, sni, public_key, ports, udp, tfo, scv, underlying_proxy,
+                                           mport_val, fingerprint_val, ca_val, ca_str_val, cwnd_val, hop_interval_val,
+                                           init_stream_recv_window, max_stream_recv_window,
+                                           init_conn_recv_window, max_conn_recv_window);
+                    }
+                    break;
+                case "tuic"_hash:
+                    group = TUIC_DEFAULT_GROUP;
+                    uint16_t request_timeout;
+                    singleproxy["password"] >>= password;
+                    singleproxy["uuid"] >>= id;
+                    singleproxy["congestion-controller"] >>= congestion_control;
+                    singleproxy["udp-relay-mode"] >>= udp_relay_mode;
+                    singleproxy["sni"] >>= sni;
+                    if (!singleproxy["alpn"].IsNull()) {
+                        singleproxy["alpn"][0] >>= alpn;
+                    }
+                    singleproxy["disable-sni"] >>= disableSni;
+                    singleproxy["reduce-rtt"] >>= reduceRtt;
+                    singleproxy["token"] >>= token;
+                    singleproxy["request-timeout"] >>= request_timeout;
+                    tuicConstruct(node, TUIC_DEFAULT_GROUP, ps, server, port, password, congestion_control, alpn, sni, id,
+                                  udp_relay_mode, token,
+                                  tribool(),
+                                  tribool(), scv, reduceRtt, disableSni, request_timeout, underlying_proxy);
+
+                    break;
+                case "anytls"_hash: {
+                    group = ANYTLS_DEFAULT_GROUP;
+                    singleproxy["password"] >>= password;
+                    singleproxy["sni"] >>= sni;
+
+                    // 遍历全部 alpn 元素，原实现只取前两个会截断
+                    if (!singleproxy["alpn"].IsNull()) {
+                        for (std::size_t ai = 0; ai < singleproxy["alpn"].size(); ai++) {
+                            if (!singleproxy["alpn"][ai].IsNull()) {
+                                std::string a;
+                                singleproxy["alpn"][ai] >>= a;
+                                alpns.push_back(a);
+                            }
                         }
                     }
+                    // mihomo AnyTLS 用 client-fingerprint（uTLS 指纹），非 fingerprint
+                    singleproxy["client-fingerprint"] >>= fingerprint;
+                    // 缺省键须保留 mihomo 默认值(30/30/0)；不能直接 >>=，
+                    // 因为 safe_as 对未定义键返回 0，会把默认值覆盖成 0
+                    uint16_t idle_check = 30, idle_timeout = 30, min_idle = 0;
+                    if (singleproxy["idle-session-check-interval"].IsDefined() && !singleproxy["idle-session-check-interval"].IsNull())
+                        idle_check = safe_as<uint16_t>(singleproxy["idle-session-check-interval"]);
+                    if (singleproxy["idle-session-timeout"].IsDefined() && !singleproxy["idle-session-timeout"].IsNull())
+                        idle_timeout = safe_as<uint16_t>(singleproxy["idle-session-timeout"]);
+                    if (singleproxy["min-idle-session"].IsDefined() && !singleproxy["min-idle-session"].IsNull())
+                        min_idle = safe_as<uint16_t>(singleproxy["min-idle-session"]);
+                    anyTlSConstruct(node, ANYTLS_DEFAULT_GROUP, ps, port, password, server, alpns, fingerprint, sni,
+                                    udp,
+                                    tribool(), scv, tribool(), underlying_proxy, idle_check, idle_timeout, min_idle);
+                    break;
                 }
-                // mihomo AnyTLS 用 client-fingerprint（uTLS 指纹），非 fingerprint
-                singleproxy["client-fingerprint"] >>= fingerprint;
-                // 缺省键须保留 mihomo 默认值(30/30/0)；不能直接 >>=，
-                // 因为 safe_as 对未定义键返回 0，会把默认值覆盖成 0
-                uint16_t idle_check = 30, idle_timeout = 30, min_idle = 0;
-                if (singleproxy["idle-session-check-interval"].IsDefined() && !singleproxy["idle-session-check-interval"].IsNull())
-                    idle_check = safe_as<uint16_t>(singleproxy["idle-session-check-interval"]);
-                if (singleproxy["idle-session-timeout"].IsDefined() && !singleproxy["idle-session-timeout"].IsNull())
-                    idle_timeout = safe_as<uint16_t>(singleproxy["idle-session-timeout"]);
-                if (singleproxy["min-idle-session"].IsDefined() && !singleproxy["min-idle-session"].IsNull())
-                    min_idle = safe_as<uint16_t>(singleproxy["min-idle-session"]);
-                anyTlSConstruct(node, ANYTLS_DEFAULT_GROUP, ps, port, password, server, alpns, fingerprint, sni,
-                                udp,
-                                tribool(), scv, tribool(), underlying_proxy, idle_check, idle_timeout, min_idle);
-                break;
+                case "mieru"_hash:
+                    group = MIERU_DEFAULT_GROUP;
+                    singleproxy["password"] >>= password;
+                    singleproxy["username"] >>= user;
+                    singleproxy["port-range"] >>= ports;
+                    if (!singleproxy["multiplexing"].IsNull()) {
+                        singleproxy["multiplexing"] >>= multiplexing;
+                    }
+                    transfer_protocol = "TCP";
+                    if (!singleproxy["transport"].IsNull()) {
+                        singleproxy["transport"] >>= transfer_protocol;
+                    }
+                    mieruConstruct(node, MIERU_DEFAULT_GROUP, ps, port, password, server, ports, user, multiplexing,
+                                   transfer_protocol,
+                                   udp,
+                                   tribool(), scv, tribool(), underlying_proxy);
+                    singleproxy["handshake-mode"] >>= node.HandshakeMode;
+                    singleproxy["traffic-pattern"] >>= node.TrafficPattern;
+                    break;
+                default:
+                    continue;
             }
-            case "mieru"_hash:
-                group = MIERU_DEFAULT_GROUP;
-                singleproxy["password"] >>= password;
-                singleproxy["username"] >>= user;
-                singleproxy["port-range"] >>= ports;
-                if (!singleproxy["multiplexing"].IsNull()) {
-                    singleproxy["multiplexing"] >>= multiplexing;
-                }
-                transfer_protocol = "TCP";
-                if (!singleproxy["transport"].IsNull()) {
-                    singleproxy["transport"] >>= transfer_protocol;
-                }
-                mieruConstruct(node, MIERU_DEFAULT_GROUP, ps, port, password, server, ports, user, multiplexing,
-                               transfer_protocol,
-                               udp,
-                               tribool(), scv, tribool(), underlying_proxy);
-                singleproxy["handshake-mode"] >>= node.HandshakeMode;
-                singleproxy["traffic-pattern"] >>= node.TrafficPattern;
-                break;
-            default:
-                continue;
-        }
 
-        // Keep the Mihomo-only options that do not fit the shared transport fields.
-        if (singleproxy["smux"].IsMap())
-            node.MihomoSmux = YAML::Dump(singleproxy["smux"]);
-        if (node.TransferProtocol == "ws") {
-            const Node headers = singleproxy["ws-opts"].IsMap()
-                                     ? singleproxy["ws-opts"]["headers"]
-                                     : singleproxy["ws-headers"];
-            if (headers.IsMap())
-                node.WsHeaders = YAML::Dump(headers);
-        } else if (node.TransferProtocol == "grpc") {
-            singleproxy["grpc-opts"]["grpc-user-agent"] >>= node.GRPCUserAgent;
-            if (singleproxy["grpc-opts"]["ping-interval"].IsDefined())
-                node.GRPCPingInterval = safe_as<uint32_t>(singleproxy["grpc-opts"]["ping-interval"]);
-        }
+            // Keep the Mihomo-only options that do not fit the shared transport fields.
+            if (singleproxy["smux"].IsMap())
+                node.MihomoSmux = YAML::Dump(singleproxy["smux"]);
+            if (node.TransferProtocol == "ws") {
+                const Node headers = singleproxy["ws-opts"].IsMap()
+                                         ? singleproxy["ws-opts"]["headers"]
+                                         : singleproxy["ws-headers"];
+                if (headers.IsMap())
+                    node.WsHeaders = YAML::Dump(headers);
+            } else if (node.TransferProtocol == "grpc") {
+                singleproxy["grpc-opts"]["grpc-user-agent"] >>= node.GRPCUserAgent;
+                if (singleproxy["grpc-opts"]["ping-interval"].IsDefined())
+                    node.GRPCPingInterval = safe_as<uint32_t>(singleproxy["grpc-opts"]["ping-interval"]);
+            }
 
-        // TLS 证书类字段：mihomo 的 VlessOption/VmessOption/TrojanOption/AnyTLSOption
-        // 都有。fingerprint 是服务器证书 pinning（SHA256），与 client-fingerprint 的
-        // uTLS 浏览器指纹是两个独立字段，切勿混用。
-        // 放在 construct 之后赋值，避免被构造函数覆盖。
-        switch (node.Type) {
-            case ProxyType::VLESS:
-            case ProxyType::VMess:
-            case ProxyType::Trojan:
-            case ProxyType::AnyTLS:
-                singleproxy["fingerprint"] >>= node.CertFingerprint;
-                singleproxy["certificate"] >>= node.Certificate;
-                singleproxy["private-key"] >>= node.PrivateKeyPem;
-                // VMess 分支此前完全不读 client-fingerprint（VLESS/Trojan 经 fp 参数读），
-                // 导致 clash→clash 丢失该字段。用条件读取避免键缺失时清空已有值。
-                if (singleproxy["client-fingerprint"].IsDefined())
+            // TLS 证书类字段：mihomo 的 VlessOption/VmessOption/TrojanOption/AnyTLSOption
+            // 都有。fingerprint 是服务器证书 pinning（SHA256），与 client-fingerprint 的
+            // uTLS 浏览器指纹是两个独立字段，切勿混用。
+            // 放在 construct 之后赋值，避免被构造函数覆盖。
+            switch (node.Type) {
+                case ProxyType::VLESS:
+                case ProxyType::VMess:
+                case ProxyType::Trojan:
+                case ProxyType::AnyTLS:
+                    singleproxy["fingerprint"] >>= node.CertFingerprint;
+                    singleproxy["certificate"] >>= node.Certificate;
+                    singleproxy["private-key"] >>= node.PrivateKeyPem;
+                    // VMess 分支此前完全不读 client-fingerprint（VLESS/Trojan 经 fp 参数读），
+                    // 导致 clash→clash 丢失该字段。用条件读取避免键缺失时清空已有值。
+                    if (singleproxy["client-fingerprint"].IsDefined())
+                        singleproxy["client-fingerprint"] >>= node.ClientFingerprint;
+                    break;
+                case ProxyType::Shadowsocks:
+                    // shadow-tls/restls 的 uTLS 指纹取自 ss 节点顶层，丢了会退回 Go 默认 ClientHello
                     singleproxy["client-fingerprint"] >>= node.ClientFingerprint;
-                break;
-            case ProxyType::Shadowsocks:
-                // shadow-tls/restls 的 uTLS 指纹取自 ss 节点顶层，丢了会退回 Go 默认 ClientHello
-                singleproxy["client-fingerprint"] >>= node.ClientFingerprint;
-                break;
-            default:
-                break;
-        }
+                    break;
+                default:
+                    break;
+            }
 
-        node.Id = index;
-        nodes.emplace_back(std::move(node));
-        index++;
+            node.Id = index;
+            nodes.emplace_back(std::move(node));
+            index++;
+        } catch (const std::exception &e) {
+            writeLog(0, "Skipping Clash node #" + std::to_string(i + 1) + ": " + e.what(), LOG_LEVEL_WARNING);
+        }
     }
 }
 

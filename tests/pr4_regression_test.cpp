@@ -4262,6 +4262,51 @@ void test_socks5_tls_preserved() {
     require(export_clash_list(nodes).find("tls:") == std::string::npos, "plain socks5 must not gain tls");
 }
 
+// TLS socks5 在无法表达 TLS 的目标里必须跳过：sing-box 会因未知 tls 字段拒载整份配置，Surge 会改走明文
+void test_socks5_tls_skipped_or_kept_per_target() {
+    std::vector<Proxy> nodes;
+    explodeSub(R"(proxies:
+  - {name: s5tls, type: socks5, server: s.example.com, port: 1080, username: u, password: p, tls: true}
+  - {name: s5plain, type: socks5, server: s.example.com, port: 1081, username: u, password: p}
+)", nodes);
+    require(nodes.size() == 2, "expected two socks5 nodes");
+    std::vector<RulesetContent> rulesets;
+    ProxyGroupConfigs groups;
+
+    extra_settings sb_ext;
+    sb_ext.nodelist = true;
+    std::vector<Proxy> sb_nodes = nodes;
+    const std::string singbox = proxyToSingBox(sb_nodes, "", rulesets, groups, sb_ext);
+    require(singbox.find("s5tls") == std::string::npos, "sing-box must skip TLS socks5");
+    require(singbox.find("s5plain") != std::string::npos, "sing-box must keep plain socks5");
+
+    extra_settings surge_ext;
+    surge_ext.nodelist = true;
+    std::vector<Proxy> surge_nodes = nodes;
+    const std::string surge = proxyToSurge(surge_nodes, "", rulesets, groups, 4, surge_ext);
+    require(surge.find("s5tls") == std::string::npos, "Surge must skip TLS socks5");
+    require(surge.find("s5plain") != std::string::npos, "Surge must keep plain socks5");
+
+    extra_settings quanx_ext;
+    quanx_ext.nodelist = true;
+    std::vector<Proxy> quanx_nodes = nodes;
+    const std::string quanx = proxyToQuanX(quanx_nodes, "", rulesets, groups, quanx_ext);
+    require(quanx.find("over-tls=true") != std::string::npos, "QuanX must keep socks5 over-tls");
+    require(quanx.find("tls-host=,") == std::string::npos && quanx.find("tls-host=\n") == std::string::npos,
+            "QuanX must not emit an empty tls-host");
+}
+
+// 单个节点字段非法只跳过该节点，其余节点照常解析
+void test_clash_bad_node_does_not_drop_subscription() {
+    std::vector<Proxy> nodes;
+    explodeSub(R"(proxies:
+  - {name: bad, type: hysteria2, server: h.example.com, port: 443, password: pw, cwnd: abc}
+  - {name: good, type: trojan, server: t.example.com, port: 443, password: pw, sni: t.example.com}
+)", nodes);
+    require(nodes.size() == 1 && nodes.front().Remark == "good",
+            "a malformed node must be skipped without dropping the rest");
+}
+
 // v2rayN vmess 链接的 alpn/fp 曾被丢弃；gRPC 的显式 sni 曾被 Host 覆盖
 void test_vmess_link_alpn_fp_and_grpc_sni() {
     const std::string uuid = "11111111-2222-3333-4444-555555555555";
@@ -4407,6 +4452,8 @@ int main() {
         test_hysteria2_hop_interval_range_passthrough();
         test_ss_mihomo_plugins_preserved();
         test_socks5_tls_preserved();
+        test_socks5_tls_skipped_or_kept_per_target();
+        test_clash_bad_node_does_not_drop_subscription();
         test_vmess_link_alpn_fp_and_grpc_sni();
     } catch (const std::exception &e) {
         std::cerr << "pr4_regression_test failed: " << e.what() << '\n';
