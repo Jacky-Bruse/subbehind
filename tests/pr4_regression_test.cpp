@@ -4370,6 +4370,41 @@ void test_tailscale_clash_passthrough_mihomo_only() {
     require_skipped("mixed", proxyToSingle(nodes, 511, ext));  // nodelist 时为明文链接
 }
 
+// !!TYPE= 曾用一张漏了 TUIC/AnyTLS/Mieru/Tailscale 的类型表，遇到即抛异常
+void test_group_type_matcher_covers_all_protocols() {
+    std::vector<Proxy> nodes;
+    explodeSub(R"(proxies:
+  - {name: TS-Node, type: tailscale, hostname: op12, auth-key: tskey-auth-xxxx, udp: true}
+  - {name: tj, type: trojan, server: t.example.com, port: 443, password: pw, sni: t.example.com}
+  - {name: at, type: anytls, server: at.example.com, port: 443, password: pw}
+  - {name: tu, type: tuic, server: tu.example.com, port: 8443, uuid: 11111111-2222-3333-4444-555555555555, password: tpw}
+  - {name: mi, type: mieru, server: mi.example.com, port: 2090, transport: TCP, username: mu, password: mp}
+)", nodes);
+    require(nodes.size() == 5, "expected five Clash nodes");
+
+    const ProxyGroupConfigs groups = INIBinding::from<ProxyGroupConfig>::from_ini({
+        "Tailnet`select`!!TYPE=tailscale`[]DIRECT",
+        "Proxies`select`!!TYPE=(?!tailscale).*",
+    });
+    std::vector<RulesetContent> rulesets;
+    extra_settings ext;
+    ext.clash_new_field_name = true;
+    const std::string out = proxyToClash(nodes, "mode: rule\n", rulesets, groups, false, ext);
+    const YAML::Node pg = YAML::Load(out)["proxy-groups"];
+    require(pg[0]["proxies"].as<std::vector<std::string>>() == std::vector<std::string>({"TS-Node", "DIRECT"}),
+            "!!TYPE=tailscale must select only the tailscale node, got:\n" + out);
+    require(pg[1]["proxies"].as<std::vector<std::string>>() == std::vector<std::string>({"tj", "at", "tu", "mi"}),
+            "!!TYPE=(?!tailscale).* must keep every other protocol, got:\n" + out);
+
+    // README 的匹配器写法不得被 !!key=value 额外字段吞掉，真正的额外字段照旧
+    const ProxyGroupConfigs readme = INIBinding::from<ProxyGroupConfig>::from_ini({
+        "g1`select`!!GROUPID=0`!!INSERT=0`!!hidden=true",
+    });
+    require(readme[0].Proxies == StrArray({"!!GROUPID=0", "!!INSERT=0"}) && readme[0].Extras.size() == 1 &&
+                readme[0].Extras.at("hidden") == "true",
+            "node matchers must stay rules while other !!key=value stay extras");
+}
+
 // v2rayN vmess 链接的 alpn/fp 曾被丢弃；gRPC 的显式 sni 曾被 Host 覆盖
 void test_vmess_link_alpn_fp_and_grpc_sni() {
     const std::string uuid = "11111111-2222-3333-4444-555555555555";
@@ -4518,6 +4553,7 @@ int main() {
         test_socks5_tls_skipped_or_kept_per_target();
         test_clash_bad_node_does_not_drop_subscription();
         test_tailscale_clash_passthrough_mihomo_only();
+        test_group_type_matcher_covers_all_protocols();
         test_vmess_link_alpn_fp_and_grpc_sni();
     } catch (const std::exception &e) {
         std::cerr << "pr4_regression_test failed: " << e.what() << '\n';

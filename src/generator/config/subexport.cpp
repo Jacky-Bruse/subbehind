@@ -152,20 +152,6 @@ bool applyMatcher(const std::string &rule, std::string &real_rule, const Proxy &
             R"(^!!(?:GROUP)=(.+?)(?:!!(.*))?$)";
     static const std::string type_regex = R"(^!!(?:TYPE)=(.+?)(?:!!(.*))?$)", port_regex =
             R"(^!!(?:PORT)=(.+?)(?:!!(.*))?$)", server_regex = R"(^!!(?:SERVER)=(.+?)(?:!!(.*))?$)";
-    static const std::map<ProxyType, const char *> types = {
-        {ProxyType::Shadowsocks, "SS"},
-        {ProxyType::ShadowsocksR, "SSR"},
-        {ProxyType::VMess, "VMESS"},
-        {ProxyType::Trojan, "TROJAN"},
-        {ProxyType::Snell, "SNELL"},
-        {ProxyType::HTTP, "HTTP"},
-        {ProxyType::HTTPS, "HTTPS"},
-        {ProxyType::SOCKS5, "SOCKS5"},
-        {ProxyType::WireGuard, "WIREGUARD"},
-        {ProxyType::VLESS, "Vless"},
-        {ProxyType::Hysteria, "HYSTERIA"},
-        {ProxyType::Hysteria2, "HYSTERIA2"}
-    };
     if (startsWith(rule, "!!GROUP=")) {
         regGetMatch(rule, group_regex, 3, 0, &target, &ret_real_rule);
         real_rule = ret_real_rule;
@@ -180,8 +166,10 @@ bool applyMatcher(const std::string &rule, std::string &real_rule, const Proxy &
         real_rule = ret_real_rule;
         if (node.Type == ProxyType::Unknown)
             return false;
+        // 原先另有一张类型表，漏了 TUIC/AnyTLS/Mieru/Tailscale，.at() 遇到即抛异常；
+        // 小写后与 getProxyTypeName 完全一致，故直接复用，新增协议无需再同步
         std::string target_lower = toLower(target);
-        std::string type_lower = toLower(types.at(node.Type));
+        std::string type_lower = toLower(getProxyTypeName(node.Type));
         return regMatch(type_lower, target_lower);
     } else if (startsWith(rule, "!!PORT=")) {
         regGetMatch(rule, port_regex, 3, 0, &target, &ret_real_rule);

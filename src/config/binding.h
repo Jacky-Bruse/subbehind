@@ -220,6 +220,15 @@ namespace INIBinding
     template<>
     struct from<ProxyGroupConfig>
     {
+        // 节点匹配器（见 applyMatcher），与 !!PROVIDER= 一样不是 !!key=value 额外字段
+        static bool isNodeMatcher(const String &s)
+        {
+            for(const char *p : {"!!GROUP=", "!!GROUPID=", "!!INSERT=", "!!TYPE=", "!!PORT=", "!!SERVER="})
+                if(startsWith(s, p))
+                    return true;
+            return false;
+        }
+
         static ProxyGroupConfigs from_ini(const StrArray &arr)
         {
             ProxyGroupConfigs confs;
@@ -264,7 +273,8 @@ namespace INIBinding
                 }
 
                 while(rules_upper_bound > 2 && startsWith(vArray[rules_upper_bound - 1], "!!") &&
-                      !startsWith(vArray[rules_upper_bound - 1], "!!PROVIDER="))
+                      !startsWith(vArray[rules_upper_bound - 1], "!!PROVIDER=") &&
+                      !isNodeMatcher(vArray[rules_upper_bound - 1]))
                 {
                     std::string keyval = vArray[rules_upper_bound - 1].substr(2);
                     auto eqpos = keyval.find('=');
@@ -292,7 +302,7 @@ namespace INIBinding
                         conf.UsingProvider.reserve(conf.UsingProvider.size() + list.size());
                         std::move(list.begin(), list.end(), std::back_inserter(conf.UsingProvider));
                     }
-                    else if(startsWith(vArray[i], "!!"))
+                    else if(startsWith(vArray[i], "!!") && !isNodeMatcher(vArray[i]))
                     {
                         std::string keyval = vArray[i].substr(2);
                         auto eqpos = keyval.find('=');
