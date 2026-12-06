@@ -968,6 +968,16 @@ proxyToClash(std::vector<Proxy> &nodes, YAML::Node &yamlnode, const ProxyGroupCo
                 if (!x.TrafficPattern.empty())
                     singleproxy["traffic-pattern"] = x.TrafficPattern;
                 break;
+            case ProxyType::Tailscale:
+                // mihomo 专属（v1.19.25 起），ClashR 无此协议
+                if (clashR)
+                    continue;
+                singleproxy.remove("server");
+                singleproxy.remove("port");
+                for (const auto &kv : YAML::Load(x.TailscaleOpts))
+                    singleproxy[kv.first.as<std::string>()] = kv.second;
+                singleproxy["type"] = "tailscale";
+                break;
             case ProxyType::VLESS:
                 singleproxy["type"] = "vless";
                 setYamlString(singleproxy["uuid"], x.UserId);

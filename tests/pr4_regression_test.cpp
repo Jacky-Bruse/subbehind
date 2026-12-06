@@ -4307,6 +4307,69 @@ void test_clash_bad_node_does_not_drop_subscription() {
             "a malformed node must be skipped without dropping the rest");
 }
 
+// tailscale 没有 server/port，曾在解析时被丢弃；只有 mihomo 支持，其他目标须跳过
+void test_tailscale_clash_passthrough_mihomo_only() {
+    std::vector<Proxy> parsed;
+    explodeSub(R"(proxies:
+  - name: ts
+    type: tailscale
+    hostname: mihomo
+    auth-key: tskey-auth-xxxx
+    control-url: https://controlplane.tailscale.com
+    state-dir: ./tailscale
+    ephemeral: false
+    udp: true
+    accept-routes: true
+    exit-node: 100.64.0.1
+    exit-node-allow-lan-access: true
+    dialer-proxy: tj
+    ip-version: ipv4-prefer
+  - {name: tj, type: trojan, server: t.example.com, port: 443, password: pw, sni: t.example.com}
+)", parsed);
+    require(parsed.size() == 2 && parsed[0].Type == ProxyType::Tailscale && parsed[0].Remark == "ts",
+            "tailscale node must be parsed even without server/port");
+
+    std::vector<RulesetContent> rulesets;
+    ProxyGroupConfigs groups;
+    extra_settings ext;
+    ext.nodelist = true;
+    ext.clash_new_field_name = true;
+
+    std::vector<Proxy> nodes = parsed;
+    const std::string mihomo = proxyToClash(nodes, "", rulesets, groups, false, ext);
+    const YAML::Node ts = YAML::Load(mihomo)["proxies"][0];
+    require(ts["type"].as<std::string>() == "tailscale" && ts["name"].as<std::string>() == "ts" &&
+                !ts["server"].IsDefined() && !ts["port"].IsDefined(),
+            "mihomo tailscale node must keep its name and carry no server/port, got:\n" + mihomo);
+    const char *keys[][2] = {{"hostname", "mihomo"},
+                             {"auth-key", "tskey-auth-xxxx"},
+                             {"control-url", "https://controlplane.tailscale.com"},
+                             {"state-dir", "./tailscale"},
+                             {"ephemeral", "false"},
+                             {"udp", "true"},
+                             {"accept-routes", "true"},
+                             {"exit-node", "100.64.0.1"},
+                             {"exit-node-allow-lan-access", "true"},
+                             {"dialer-proxy", "tj"},
+                             {"ip-version", "ipv4-prefer"}};
+    for (const auto &kv : keys)
+        require(ts[kv[0]].IsDefined() && ts[kv[0]].as<std::string>() == kv[1],
+                std::string("mihomo tailscale must keep ") + kv[0] + ", got:\n" + mihomo);
+
+    const auto require_skipped = [](const std::string &target, const std::string &out) {
+        require(out.find("tskey-auth-xxxx") == std::string::npos && out.find("t.example.com") != std::string::npos,
+                target + " must skip tailscale but keep other nodes, got:\n" + out);
+    };
+    nodes = parsed;
+    require_skipped("clashr", proxyToClash(nodes, "", rulesets, groups, true, ext));
+    nodes = parsed;
+    require_skipped("surge", proxyToSurge(nodes, "", rulesets, groups, 4, ext));
+    nodes = parsed;
+    require_skipped("sing-box", proxyToSingBox(nodes, "", rulesets, groups, ext));
+    nodes = parsed;
+    require_skipped("mixed", proxyToSingle(nodes, 511, ext));  // nodelist 时为明文链接
+}
+
 // v2rayN vmess 链接的 alpn/fp 曾被丢弃；gRPC 的显式 sni 曾被 Host 覆盖
 void test_vmess_link_alpn_fp_and_grpc_sni() {
     const std::string uuid = "11111111-2222-3333-4444-555555555555";
@@ -4454,6 +4517,7 @@ int main() {
         test_socks5_tls_preserved();
         test_socks5_tls_skipped_or_kept_per_target();
         test_clash_bad_node_does_not_drop_subscription();
+        test_tailscale_clash_passthrough_mihomo_only();
         test_vmess_link_alpn_fp_and_grpc_sni();
     } catch (const std::exception &e) {
         std::cerr << "pr4_regression_test failed: " << e.what() << '\n';

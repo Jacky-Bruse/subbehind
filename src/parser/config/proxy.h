@@ -66,7 +66,8 @@ enum class ProxyType
     Hysteria2,
     TUIC,
     AnyTLS,
-    Mieru
+    Mieru,
+    Tailscale
 };
 
 inline String getProxyTypeName(ProxyType type) {
@@ -101,6 +102,8 @@ inline String getProxyTypeName(ProxyType type) {
             return "AnyTLS";
         case ProxyType::Mieru:
             return "Mieru";
+        case ProxyType::Tailscale:
+            return "Tailscale";
         default:
             return "Unknown";
     }
@@ -313,6 +316,9 @@ struct Proxy {
     String Multiplexing;
     String HandshakeMode;
     String TrafficPattern;
+
+    // ===== Tailscale (mihomo only) =====
+    String TailscaleOpts;  // YAML map：节点去掉 name 后原样透传，字段以 mihomo 文档为准
 };
 
 #define SS_DEFAULT_GROUP "SSProvider"
@@ -330,5 +336,6 @@ struct Proxy {
 #define TUIC_DEFAULT_GROUP "TUICProvider"
 #define ANYTLS_DEFAULT_GROUP "AnyTLSProvider"
 #define MIERU_DEFAULT_GROUP "MieruProvider"
+#define TAILSCALE_DEFAULT_GROUP "TailscaleProvider"
 
 #endif // PROXY_H_INCLUDED

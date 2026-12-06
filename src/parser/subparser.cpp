@@ -1940,9 +1940,9 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes) {
             singleproxy["port"] >>= port;
             singleproxy["port-range"] >>= ports;
 
-            if (port.empty() || port == "0")
-                if (ports.empty())
-                    continue;
+            // tailscale 经 tsnet 登录控制面，本就没有 server/port
+            if ((port.empty() || port == "0") && ports.empty() && proxytype != "tailscale")
+                continue;
             udp = safe_as<std::string>(singleproxy["udp"]);
             scv = safe_as<std::string>(singleproxy["skip-cert-verify"]);
             singleproxy["dialer-proxy"] >>= underlying_proxy;
@@ -2651,6 +2651,19 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes) {
                     singleproxy["handshake-mode"] >>= node.HandshakeMode;
                     singleproxy["traffic-pattern"] >>= node.TrafficPattern;
                     break;
+                case "tailscale"_hash: {
+                    // mihomo 专属出站，其他客户端无对应协议，故不拆字段，整节点原样透传：
+                    // 官方文档增减字段时无需改这里。
+                    node.Type = ProxyType::Tailscale;
+                    node.Group = TAILSCALE_DEFAULT_GROUP;
+                    node.Remark = ps;
+                    node.UDP = udp;
+                    node.UnderlyingProxy = underlying_proxy;
+                    YAML::Node opts = YAML::Clone(singleproxy);
+                    opts.remove("name");
+                    node.TailscaleOpts = YAML::Dump(opts);
+                    break;
+                }
                 default:
                     continue;
             }
