@@ -12,7 +12,7 @@ find-process-mode: strict # 进程模式 off / strict / always
 tcp-concurrent: true # TCP 并发 如果域名解析结果对应多个IP,并发请求所有IP,选择握手最快的IP进行通讯
 keep-alive-interval: 30 # TCP Keep Alive 间隔,单位秒 | 控制 Clash 发出 TCP Keep Alive 包的间隔,减少移动设备耗电问题的临时措施
 # ---- 内核优化参数 ----
-geodata-mode: true # true=用 geoip.dat(含全球国家码), false=用 mmdb
+geodata-mode: false # false=用 mmdb(下方 Hackl0us 仅含 CN，非 CN 的 GEOIP 规则会静默失效)，true=用 geoip.dat(含全球国家码)
 geodata-loader: memconservative
 geo-auto-update: true
 geo-update-interval: 48
@@ -20,7 +20,7 @@ geo-update-interval: 48
 geox-url:
   geoip: https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat
   geosite: https://cdn.jsdelivr.net/gh/Jacky-Bruse/v2ray-rules-dat@release/geosite.dat
-  # geodata-mode: true 时用上面的 geoip.dat，本行 mmdb 不生效，仅作切回 false 时的备用
+  # geodata-mode: false 时 GEOIP 用下面的 mmdb；上面的 geoip.dat 仅作切回 true 时的备用
   mmdb: https://cdn.jsdelivr.net/gh/Hackl0us/GeoIP2-CN@release/Country.mmdb
 
 ipv6: true
